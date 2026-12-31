@@ -1,0 +1,1292 @@
+<!DOCTYPE html>
+<!--
+  GYM LOG — standalone version (no Claude connection)
+  Build status / continuation notes:
+  [x] Same features as artifact version: sessions, log with steppers, auto progression
+      (8→10→12 reps then +2.5kg), auto-dated history, edit mode, export/import JSON
+  [x] Saves to localStorage (key 'gym-tracker-v1'), works offline once loaded
+  [x] Home-screen friendly (apple-mobile-web-app meta tags)
+  [x] Set counter: big tap pad counts completed sets (tap once per set), undo/reset
+  [x] Per-exercise weight step (Edit mode → Step button), used by stepper + auto-suggestion
+  [x] Sessions are dynamic: add / rename / delete in Edit mode (min 1), tabs wrap
+  [x] Session tabs show last-done date; oldest session marked "next" and auto-selected on open
+  [x] Set counter syncs to save: partial workouts save actual sets completed (caption shows it)
+  [x] Offline/PWA: sw.js + manifest + icons in gym-log-site folder; single file still works alone
+  [x] In-app dialogs replace prompt/confirm/alert (works in previews + home-screen apps)
+  [x] First-launch template picker (My split / Full body / Upper-Lower / PPL / Custom),
+      per-exercise starting weights, session-done banner showing what's next
+  [x] ⓘ exercise descriptions via live name lookup (EXINFO+exDesc); rename auto-unlinks, matching custom names gain one
+  [x] Built-in exercise descriptions (EXINFO dict, looked up by name at render time;
+      shown until first log; renaming automatically unlinks; standard names in templates)
+  [x] PR highlight: weight PR or rep-record-at-top-weight detected on save; gold pulse banner ~4.5s
+  [x] Progression pace: panel repeats last level; next step shown on card, one-tap "step up" button
+      in panel; level streak counted, encouragement (solid amber button + card nudge) after 3 sessions
+  [x] First-time log asks for starting weight (8 reps × 4 sets default)
+  [x] Reorder exercises: ▲▼ buttons in Edit mode
+  [x] Partial step-ups: save only the sets you hit at new reps (e.g. 22×12×2); level completes
+      — and weight-up unlocks — only at full sets (max sets seen at that weight); card shows
+      "finish all sets", panel prefills the full-sets retry
+  [x] Rest timer: bar starts on each set tap, tap to skip; length adjustable in Edit mode (data.settings.rest, default 90s, 10-600); vibrates on end (Android only, iOS unsupported)
+  [x] "My split" template removed (generic build); empty-session state added
+  [x] Subtle transitions: button press scale, counter pop, modal fade/rise (reduced-motion safe)
+  [x] Rebranded: Weights Logger
+  [x] Session mode: Start session button \u2192 elapsed timer bar \u2192 End session \u2192 summary overlay
+      (duration, exercises, sets, reps, volume kg, calories via MET 4.0 \u00d7 body weight \u00d7 hours);
+      entries carry ts; body weight setting in Edit; active session survives app restarts
+  [x] Exercise picker: grouped catalog (Chest/Shoulders/Back/Arms/Legs) with start weights,
+      BW-tagged bodyweight moves, "Type my own" fallback
+  [x] Units kg/lb: label-only toggle in Edit settings (no conversion; kcal converts lb\u2192kg)
+  [x] Bodyweight handling: weight 0 shows "BW"; at 12+ reps keeps climbing reps (+2), no
+      start-weight prompt; "add weight any time" hint
+  [x] Summary density row: volume \u00f7 minutes
+  [x] Light/dark theme: Auto (follows system) / Dark / Light cycle button in Edit settings;
+      CSS variable palettes, darker amber (#B87400) for light-mode contrast, theme-color meta synced
+  [x] Settings split from Edit: header \u2699 opens a settings sheet (Units/Theme/Rest/Body weight);
+      Edit now only reshapes the workout (exercises + sessions)
+  [x] Rest-timer end beep: Web Audio double-tone, on/off in Settings (default on); audio unlocked
+      on set-tap gesture so it works on iOS where vibration is blocked
+  [x] History no longer pushes the page: shows all sessions inside a fixed-height (216px) scroll
+      area with a "History \u00b7 N sessions" header (was capped at 8, now scrollable)
+  [x] Forgot-to-start nudge: if a set is logged with no active session, offer to Start once
+      (backdated to that set's time); "Not now" stays quiet until next session end \u2014 no auto/phantom sessions
+  [x] Visual identity "Steel": Chivo (900) numerals, signal-red accent (#D42D2D light / #F0463C dark),
+      brushed-steel light palette + dark-steel counterpart; red barbell icon; both theme modes kept
+  [x] Visual identity switched to "Court": Space Grotesk (700) numerals, violet accent
+      (#5B21B6 light / #A78BFA dark), bright white light palette + indigo-charcoal dark; violet
+      barbell icon; tabs de-uppercased & rounder. (Steel notes above are superseded.)
+  [x] Automatic on-device backups: rolling daily snapshots in a separate key (SNAP_KEY, max 10),
+      written on every persist; launch-time loss detector offers 1-tap restore if main data is empty;
+      "Restore from backup" list in Settings; import & restore stash the current state first
+  [x] Export guidance: first export shows a "Save to Files → iCloud Drive" tip (settings.exportTipSeen);
+      later exports show a short reminder flash
+  [x] Header simplified to two pills (Settings / Edit, Space Grotesk, rounded; Edit fills accent when on);
+      Export/Import moved into Settings under a "Data & backup" group with Restore
+  [x] Edit row rebalanced: reorder arrows shrunk to compact icon buttons; Step is now one-tap,
+      cycling 1\u21922\u21922.5\u21925 and showing its value (was tap-into-dialog-and-type)
+  [x] Log panel decluttered: steppers collapsed behind an "Adjust numbers · W×R×S" toggle (open by
+      default only after step-up); "Reset" removed (\u22121 set remains); counter stays dominant
+  [x] Undo moved into the counter: small corner "\u2212" (appears once \u22651 set counted / when done),
+      tap-anywhere still adds; removed the separate full-width "\u22121 set" row
+  [x] Edit mode restyled to match Settings: tap an exercise \u2192 clean expandable option rows
+      (Move with \u25b2\u25bc chips that disable at ends, Weight step, Rename, Delete); no more inline toolbar
+  [x] Settings/Edit row consistency: "\u203a" chevron now signals rows that open a dialog (Rest timer,
+      Body weight, Rename, Export/Import/Restore); in-place toggles (Units, Theme, Sound, Weight step) have none
+  [x] Removed duplicated global settings (Units/Theme/Rest/Body weight) from Edit \u2014 they live only in
+      Settings now; Edit holds session + per-exercise actions only
+  [x] Consistent close affordance: sheets (Settings, Backups, Picker) close via a top-right \u2715;
+      big "Done" buttons removed; Edit still exits via the header pill; Summary keeps Done (acknowledgement)
+  [x] End-session nudge: when a running session has every exercise logged today, offers "End session?"
+      once (ui.endPrompt), mirroring the start nudge; resets each session
+  [x] Version label: APP_VERSION constant shown at the bottom of Settings ("Weights Logger · vNN");
+      bump it together with the sw.js CACHE version on every deploy
+  [ ] Future: auto-deload, charts, per-exercise rest length setting; iCloud/CloudKit sync (native)
+-->
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#131318">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<title>Weights Logger</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&display=swap');
+/* COURT — dark: indigo-charcoal with a bright violet accent */
+:root, .theme-dark{
+  --bg:#131318; --card:#1D1D26; --card-up:#25252F; --line:#32323E;
+  --text:#ECECF2; --dim:#8E8E9C; --amber:#A78BFA; --amber-dark:#241E3A; --red:#F2555A;
+  --on-amber:#1A1030; --pr-text:#C4B5FD; --done:#7BC67E; --done-line:#2E7D32;
+}
+/* COURT — light: bright white, deep violet accent */
+.theme-light{
+  --bg:#FBFBFD; --card:#FFFFFF; --card-up:#F4F2FB; --line:#EAEAF2;
+  --text:#141419; --dim:#7A7A88; --amber:#5B21B6; --amber-dark:#F1EBFC; --red:#DC2A31;
+  --on-amber:#FFFFFF; --pr-text:#5B21B6; --done:#2E7D32; --done-line:#2E7D32;
+}
+@media (prefers-color-scheme: light){
+  :root:not(.theme-dark):not(.theme-light){
+    --bg:#FBFBFD; --card:#FFFFFF; --card-up:#F4F2FB; --line:#EAEAF2;
+    --text:#141419; --dim:#7A7A88; --amber:#5B21B6; --amber-dark:#F1EBFC; --red:#DC2A31;
+    --on-amber:#FFFFFF; --pr-text:#5B21B6; --done:#2E7D32; --done-line:#2E7D32;
+  }
+}
+*{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
+button{transition:transform .08s ease, background-color .15s ease, border-color .15s ease, color .15s ease;}
+button:active{transform:scale(.96);}
+html{background:var(--bg);}
+body{margin:0; background:var(--bg); color:var(--text); transition:background-color .2s ease, color .2s ease;
+  font-family:system-ui,-apple-system,sans-serif;
+  padding-bottom:env(safe-area-inset-bottom);}
+button{cursor:pointer; font-family:inherit; touch-action:manipulation;}
+button:focus-visible{outline:2px solid var(--amber); outline-offset:2px;}
+.wrap{max-width:480px; margin:0 auto; padding:18px 14px 90px; overflow-x:hidden;}
+.hdr{display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:16px;}
+.logo{font-family:'Space Grotesk',sans-serif; font-weight:700; font-size:20px;
+  letter-spacing:-.02em;}
+.logo b{color:var(--amber); font-weight:600;}
+.hbtns{display:flex; gap:8px; flex-wrap:wrap; justify-content:flex-end;}
+.pill{background:transparent; border:1px solid var(--line); color:var(--text);
+  border-radius:999px; padding:9px 18px; font-size:14px; font-weight:600;
+  font-family:'Space Grotesk',sans-serif; letter-spacing:-.01em;}
+.pill.on{background:var(--amber); border-color:var(--amber); color:var(--on-amber);}
+.sbtn{background:transparent; border:1px solid var(--line); color:var(--dim);
+  border-radius:10px; padding:8px 12px; font-size:13px;}
+.sbtn.on{border-color:var(--amber); color:var(--amber);}
+.banner{background:var(--card-up); border:1px solid var(--line); border-radius:10px;
+  padding:10px 12px; font-size:13px; margin-bottom:12px;}
+.banner.warn{background:var(--amber-dark); color:var(--pr-text); border-color:transparent;}
+.tabs{display:flex; gap:8px; margin-bottom:16px; flex-wrap:wrap;}
+.tab{flex:1 1 30%; min-width:100px; padding:12px 0; border-radius:16px; border:1px solid var(--line);
+  background:var(--card); color:var(--dim); font-family:'Space Grotesk',sans-serif;
+  font-size:16px; font-weight:600; letter-spacing:-.01em;}
+.tab .tabsub{font-family:system-ui,-apple-system,sans-serif; font-size:10px; font-weight:400;
+  letter-spacing:.02em; text-transform:none; opacity:.8; margin-top:3px;}
+.tab.on{border-color:var(--amber); background:var(--amber-dark); color:var(--amber);}
+.card{background:var(--card); border:1px solid var(--line); border-radius:16px;
+  padding:14px 16px; margin-bottom:10px;}
+.crow{display:flex; align-items:center; gap:10px;}
+.cmain{flex:1; min-width:0;}
+.exname{font-size:16px; font-weight:600; margin-bottom:4px;}
+.num{font-family:'Space Grotesk',sans-serif; font-weight:700; white-space:nowrap;}
+.num .x{color:var(--dim); margin:0 4px;}
+.lastline{display:flex; align-items:baseline; gap:10px; flex-wrap:wrap;}
+.date{font-size:12px; color:var(--dim);}
+.next{font-size:12px; color:var(--amber); margin-top:4px;}
+.exdesc{font-size:12px; color:var(--dim); margin-top:4px; line-height:1.45;}
+.logbtn{background:var(--amber); color:var(--on-amber); border:none; border-radius:12px;
+  padding:14px 18px; font-size:15px; font-weight:700;}
+.delbtn{background:transparent; border:1px solid var(--red); color:var(--red);
+  border-radius:10px; padding:10px 14px; font-size:14px;}
+.panel{margin-top:14px; padding-top:14px; border-top:1px solid var(--line);
+  display:flex; flex-direction:column; gap:10px;}
+.step{display:flex; align-items:center; gap:10px; width:100%;}
+.step .lbl{font-size:11px; letter-spacing:.12em; text-transform:uppercase;
+  color:var(--dim); width:42px; flex-shrink:0;}
+.step .pm{width:52px; height:52px; border-radius:12px; border:1px solid var(--line);
+  background:var(--card-up); color:var(--text); font-size:24px; font-weight:700;
+  display:flex; align-items:center; justify-content:center; user-select:none; flex-shrink:0;}
+.step .val{flex:1; min-width:0; text-align:center; font-size:30px;
+  font-family:'Space Grotesk',sans-serif; font-weight:700; cursor:pointer;}
+.counter{border:1px solid var(--line); background:var(--card-up); border-radius:14px;
+  padding:18px 0 14px; text-align:center; user-select:none; -webkit-user-select:none; cursor:pointer; position:relative;}
+.counter.done{border-color:var(--done-line);}
+.undo{position:absolute; top:8px; right:8px; width:40px; height:40px; border-radius:10px;
+  border:1px solid var(--line); background:var(--card); color:var(--dim);
+  font-size:22px; font-weight:700; display:flex; align-items:center; justify-content:center; line-height:1; padding:0;}
+.counter .big{font-family:'Space Grotesk',sans-serif; font-weight:700; font-size:64px; line-height:1; color:var(--amber);}
+.counter .of{font-size:14px; color:var(--dim); margin-top:2px;}
+.counter .setlbl{font-size:12px; letter-spacing:.12em; text-transform:uppercase; color:var(--dim); margin-bottom:6px;}
+.counter .donemsg{font-size:18px; font-weight:700; color:var(--done); padding:14px 0;}
+.caption{font-size:13px; color:var(--amber); text-align:center;}
+.cbtns{display:flex; gap:8px;}
+.sbtn.ico{padding:8px 0; width:38px; flex:0 0 38px; text-align:center; font-size:12px;}
+.cbtns .sbtn{flex:1; padding:12px 0;}
+.actions{display:flex; gap:10px; margin-top:4px;}
+.cancel{flex:1; background:transparent; border:1px solid var(--line); color:var(--dim);
+  border-radius:12px; padding:14px 0; font-size:15px;}
+.save{flex:2; background:var(--amber); color:var(--on-amber); border:none; border-radius:12px;
+  padding:14px 0; font-size:16px; font-weight:700;}
+.save.done{background:var(--done-line); color:#fff;}
+.histhead{margin-top:12px; padding-top:10px; border-top:1px solid var(--line);
+  font-size:11px; letter-spacing:.1em; text-transform:uppercase; color:var(--dim);}
+.hist{max-height:216px; overflow-y:auto; -webkit-overflow-scrolling:touch; margin-top:2px;}
+.hrow{display:flex; align-items:center; justify-content:space-between; padding:6px 0;}
+.hrow .date{width:90px;}
+.hx{background:none; border:none; color:var(--dim); font-size:18px; padding:4px 8px;}
+.addbtn{width:100%; padding:14px 0; border-radius:14px; border:1px dashed var(--line);
+  background:transparent; color:var(--dim); font-size:15px; margin-top:4px;}
+.foot{text-align:center; color:var(--dim); font-size:11px; margin-top:22px; line-height:1.6;}
+.rename{background:var(--bg); color:var(--text); border:1px solid var(--line);
+  border-radius:8px; padding:8px 10px; font-size:16px; width:100%;}
+.chev{color:var(--dim); font-size:20px; align-self:center; padding:0 4px;}
+.exopts{margin-top:12px; padding-top:2px; border-top:1px solid var(--line);}
+.exopts .optrow{display:flex; align-items:center; justify-content:space-between; width:100%;
+  background:transparent; border:none; border-bottom:1px solid var(--line); color:var(--text);
+  padding:13px 2px; font-size:15px; font-family:inherit; text-align:left;}
+.exopts .optrow:last-child{border-bottom:none;}
+.exopts .optrow .v{font-size:14px; color:var(--amber); font-weight:600;}
+.exopts .optrow.danger{color:var(--red);} .exopts .optrow.danger .v{color:var(--red);}
+.exopts .chips{display:flex; gap:8px;}
+.exopts .chips button{width:40px; height:36px; border-radius:8px; border:1px solid var(--line);
+  background:var(--card-up); color:var(--text); font-size:12px; font-family:inherit;}
+.exopts .chips button:disabled{opacity:.35;}
+.info{display:inline-flex; align-items:center; justify-content:center;
+  width:20px; height:20px; margin-left:8px; border-radius:50%;
+  border:1px solid var(--line); background:transparent; color:var(--dim);
+  font-size:12px; font-style:italic; font-family:Georgia,serif; vertical-align:2px; padding:0;}
+.tcard{background:var(--card); border:1px solid var(--line); border-radius:16px;
+  padding:16px; margin-bottom:10px; cursor:pointer;}
+.tcard:active{border-color:var(--amber);}
+.trow{display:flex; align-items:center; justify-content:space-between; margin-bottom:4px;}
+.tname{font-family:'Space Grotesk',sans-serif; font-size:18px; font-weight:600; letter-spacing:.04em; text-transform:uppercase; color:var(--amber);}
+.ttag{font-size:11px; color:var(--dim); border:1px solid var(--line); border-radius:99px; padding:3px 10px;}
+.tdesc{font-size:13px; color:var(--dim); line-height:1.5;}
+.overlay{position:fixed; inset:0; background:rgba(0,0,0,.65); display:flex;
+  align-items:center; justify-content:center; padding:24px; z-index:50;}
+.modal{background:var(--card); border:1px solid var(--line); border-radius:16px;
+  padding:18px; width:100%; max-width:340px;}
+.modal h3{margin:0 0 6px; font-size:16px;}
+.modal p{margin:0 0 12px; font-size:13px; color:var(--dim); line-height:1.5;}
+.modal input{width:100%; background:var(--bg); color:var(--text); border:1px solid var(--line);
+  border-radius:10px; padding:12px; font-size:16px; margin-bottom:14px;}
+.modal .row{display:flex; gap:10px;}
+.counter{transition:transform .08s ease;}
+.counter:active{transform:scale(.985);}
+.counter .big{animation:pop .18s ease;}
+@keyframes pop{0%{transform:scale(1.22)}100%{transform:scale(1)}}
+.overlay{animation:fadein .15s ease;}
+.modal{animation:rise .18s ease;}
+@keyframes fadein{from{opacity:0}}
+@keyframes rise{from{transform:translateY(10px); opacity:0}}
+.rest{position:relative; height:42px; border:1px solid var(--line); border-radius:12px;
+  overflow:hidden; display:flex; align-items:center; justify-content:center; cursor:pointer;}
+.restfill{position:absolute; left:0; top:0; bottom:0; width:100%;
+  background:var(--amber-dark); transition:width 1s linear;}
+.rest span{position:relative; color:var(--amber); font-size:13px; font-weight:600;}
+.startsess{width:100%; padding:14px 0; border-radius:14px; border:1px solid var(--amber);
+  background:transparent; color:var(--amber); font-size:15px; font-weight:700; margin-bottom:16px;}
+.sessbar{display:flex; align-items:center; justify-content:space-between;
+  background:var(--card); border:1px solid var(--amber); border-radius:14px;
+  padding:10px 10px 10px 16px; margin-bottom:16px;}
+.stime{font-size:14px; color:var(--dim);}
+.stime b{font-family:'Space Grotesk',sans-serif; font-size:20px; font-weight:600; color:var(--amber); margin-left:4px;}
+.endbtn{background:var(--amber); color:var(--on-amber); border:none; border-radius:10px;
+  padding:10px 16px; font-size:14px; font-weight:700;}
+.sheetx{position:absolute; top:14px; right:14px; width:34px; height:34px; border-radius:9px;
+  border:1px solid var(--line); background:transparent; color:var(--dim); font-size:18px;
+  display:flex; align-items:center; justify-content:center; line-height:1; padding:0;}
+.modal{position:relative;}
+.setrow{display:flex; width:100%; align-items:center; justify-content:space-between;
+  background:transparent; border:none; border-bottom:1px solid var(--line);
+  color:var(--text); padding:14px 2px; font-size:15px; text-align:left;}
+.setrow .setval{font-family:'Space Grotesk',sans-serif; font-size:16px; font-weight:600; color:var(--amber);}
+.verline{text-align:center; color:var(--dim); font-size:11px; margin-top:16px; opacity:.7;}
+.setgrp{font-size:11px; letter-spacing:.1em; text-transform:uppercase; color:var(--dim);
+  margin:16px 0 2px; padding-top:8px; border-top:1px solid var(--line);}
+.pmodal{max-height:78vh; display:flex; flex-direction:column;}
+.plist{overflow-y:auto; -webkit-overflow-scrolling:touch; margin:0 -4px; padding:0 4px;}
+.pgrp{font-family:'Space Grotesk',sans-serif; font-size:13px; letter-spacing:.1em; text-transform:uppercase;
+  color:var(--amber); margin:12px 0 6px;}
+.pitem{display:block; width:100%; text-align:left; background:var(--card-up); border:1px solid var(--line);
+  color:var(--text); border-radius:10px; padding:12px 12px; font-size:15px; margin-bottom:6px;}
+.srow{display:flex; align-items:center; justify-content:space-between;
+  padding:9px 0; border-bottom:1px solid var(--line); font-size:14px; color:var(--dim);}
+.sval{font-family:'Space Grotesk',sans-serif; font-size:18px; font-weight:600; color:var(--text);}
+.empty{text-align:center; padding:34px 20px; border:1px dashed var(--line);
+  border-radius:16px; color:var(--dim); margin-bottom:10px;}
+.etitle{font-family:'Space Grotesk',sans-serif; font-size:18px; color:var(--text);
+  letter-spacing:.06em; text-transform:uppercase; margin:8px 0 6px;}
+.edesc{font-size:13px; line-height:1.6;}
+.adjtoggle{width:100%; background:transparent; border:1px dashed var(--line); color:var(--dim);
+  border-radius:10px; padding:11px 0; font-size:13px;}
+.stepup{width:100%; padding:12px 0; border-radius:12px; border:1px solid var(--amber);
+  background:transparent; color:var(--amber); font-size:14px; font-weight:600;}
+.stepup.ready{background:var(--amber); color:var(--on-amber);}
+.pr{margin-top:12px; border:1px solid var(--amber); background:var(--amber-dark); color:var(--pr-text);
+  border-radius:12px; padding:12px; text-align:center; font-weight:700; font-size:15px;
+  animation:prpulse .55s ease 2;}
+@keyframes prpulse{0%{transform:scale(1)}50%{transform:scale(1.035)}100%{transform:scale(1)}}
+@media (prefers-reduced-motion: reduce){*{transition:none!important; animation:none!important;}}
+</style>
+</head>
+<body>
+<div class="wrap" id="app"></div>
+<input type="file" id="filein" accept=".json,application/json" style="display:none">
+
+<script>
+"use strict";
+// ---------- constants ----------
+const APP_VERSION = "v30"; // keep in sync with sw.js CACHE version on each deploy
+const KEY = "gym-tracker-v1";
+const SNAP_KEY = "gym-tracker-snapshots-v1"; // rolling auto-backups, separate from main data
+const MAX_SNAPS = 10;
+const WEIGHT_STEP = 2.5;
+const LADDER = [8, 10, 12];
+
+// ---------- seed (user's current numbers) ----------
+// ---------- exercise descriptions (looked up by name; renaming unlinks automatically) ----------
+const EXINFO = {
+  "squat":"Bar on upper back — sit down, stand back up",
+  "bench press":"Lying on a bench, press the bar up from your chest",
+  "incline bench press":"Press from a bench angled ~30° — targets upper chest",
+  "chest press":"Machine — press the handles away from your chest",
+  "seated row":"Pull cable handle to your waist, squeeze shoulder blades",
+  "barbell row":"Bent over, pull the bar to your lower ribs",
+  "shoulder press":"Press dumbbells or bar overhead from shoulder height",
+  "lat pulldown":"Pull the bar down to your upper chest, wide grip",
+  "pull up":"Hang from a bar, pull chin above it",
+  "biceps curl":"Curl the weight from thighs to shoulders, elbows still",
+  "triceps pushdown":"Push cable bar down, elbows pinned to your sides",
+  "tricep overhead":"Press the weight overhead, lower behind your head",
+  "deadlift":"Lift the bar from floor to standing, back flat",
+  "romanian deadlift":"Lower the bar down your legs with a slight knee bend",
+  "leg press":"Push the platform away with both feet",
+  "leg curl":"Machine — curl your heels toward your glutes",
+  "leg extension":"Machine — straighten your knees against the pad",
+  "calf raise":"Rise up onto your toes under load, lower slowly",
+  "lunge":"Step forward and lower until both knees are at 90°",
+  "hip thrust":"Shoulders on a bench, drive hips up under the bar",
+  "lateral raise":"Raise dumbbells out to your sides to shoulder height",
+  "front raise":"Raise dumbbells forward to shoulder height",
+  "face pull":"Pull the rope toward your face, elbows high — rear shoulders",
+  "rear delt fly":"Bent over, raise dumbbells out to the sides",
+  "chest fly":"Arms wide, bring dumbbells or handles together over chest",
+  "shrug":"Holding weight, lift your shoulders straight up",
+  "machine biceps curl": "Seated curl machine. Curl the handles up with your upper arms on the pad. Biceps.",
+  "cable lateral raise": "Low cable at your side. Raise your arm out to shoulder height, slight elbow bend. Side delts.",
+  "hammer curl": "Curl dumbbells with palms facing each other. Biceps and forearms.",
+  "press up": "Hands under shoulders, body straight, lower your chest to the floor and press up. Chest, shoulders, triceps.",
+  "dips":"On parallel bars, lower and press back up"
+};
+function exDesc(name){ return EXINFO[name.toLowerCase().replace(/[-_]/g," ").replace(/\s+/g," ").trim()] || null; }
+
+// ---------- starter templates ----------
+const TEMPLATES = [
+  {key:"fullbody", name:"Full body", desc:"One balanced session, done 2–3× a week", tag:"1 session",
+   sessions:[["Full Body",[["Squat",30],["Bench press",20],["Seated row",20],["Shoulder press",12.5],["Biceps curl",10],["Triceps pushdown",15]]]]},
+  {key:"upperlower", name:"Upper / Lower", desc:"Alternate upper-body and leg days", tag:"2 sessions",
+   sessions:[["Upper",[["Bench press",20],["Seated row",20],["Shoulder press",12.5],["Lat pulldown",30],["Biceps curl",10],["Triceps pushdown",15]]],
+             ["Lower",[["Squat",30],["Leg press",50],["Leg curl",20],["Leg extension",20],["Calf raise",30]]]]},
+  {key:"ppl", name:"Push / Pull / Legs", desc:"The classic 3-way split", tag:"3 sessions",
+   sessions:[["Push",[["Bench press",20],["Shoulder press",12.5],["Incline bench press",15],["Lateral raise",5],["Triceps pushdown",15]]],
+             ["Pull",[["Lat pulldown",30],["Seated row",20],["Face pull",15],["Biceps curl",10],["Rear delt fly",7.5]]],
+             ["Legs",[["Squat",30],["Leg press",50],["Leg curl",20],["Calf raise",30]]]]},
+  {key:"custom", name:"Custom", desc:"Start blank and build your own", tag:"", sessions:[["Session 1",[]]]}
+];
+
+function applyTemplate(key){
+  const t = TEMPLATES.find(x => x.key === key);
+  data = { sessions: t.sessions.map(([name, exs], i) => ({
+    id: "s"+(i+1)+Date.now().toString(36),
+    name,
+    exercises: exs.map(([n, w]) => ({ id: n.toLowerCase().replace(/[^a-z0-9]+/g,"-"), name: n, start: w }))
+  })), logs: {} };
+  persist();
+  ui.sIdx = 0;
+  flash("Weights are starting suggestions — adjust on your first log and the app takes over.");
+}
+
+// ---------- state ----------
+let data, storageOk = true;
+try {
+  const raw = localStorage.getItem(KEY);
+  data = raw ? JSON.parse(raw) : {sessions:[], logs:{}};
+} catch(e){ data = {sessions:[], logs:{}}; storageOk = false; }
+
+let ui = { sIdx:0, editMode:false, openId:null, histId:null, form:null, savedId:null, banner:null };
+let bannerTimer = null;
+
+function persist(){
+  try { localStorage.setItem(KEY, JSON.stringify(data)); storageOk = true; }
+  catch(e){ storageOk = false; }
+  autoSnapshot();
+}
+
+// ---------- automatic on-device backups ----------
+// Keeps a rolling set of dated snapshots in a SEPARATE storage key, so an
+// accidental clear, overwrite, or bad import can be rolled back with one tap.
+function loadSnaps(){
+  try { return JSON.parse(localStorage.getItem(SNAP_KEY)) || []; }
+  catch(e){ return []; }
+}
+function countEntries(d){
+  let n = 0; if(d && d.logs) for(const k in d.logs) n += d.logs[k].length; return n;
+}
+function autoSnapshot(){
+  try {
+    const entries = countEntries(data);
+    if(entries === 0) return;              // never snapshot an empty/fresh state
+    const snaps = loadSnaps();
+    const last = snaps[0];
+    const today = todayISO();
+    const payload = JSON.stringify(data);
+    if(last && last.data === payload) return; // unchanged since last snapshot
+    // One snapshot per day (replace same-day), keeping history across days
+    if(last && last.date === today){ snaps[0] = {date:today, ts:Date.now(), entries, data:payload}; }
+    else { snaps.unshift({date:today, ts:Date.now(), entries, data:payload}); }
+    while(snaps.length > MAX_SNAPS) snaps.pop();
+    localStorage.setItem(SNAP_KEY, JSON.stringify(snaps));
+  } catch(e){ /* storage full or unavailable — main save already attempted */ }
+}
+function restoreSnap(idx){
+  const snaps = loadSnaps();
+  const snap = snaps[idx];
+  if(!snap) return;
+  askConfirm("Restore this backup?",
+    `This replaces the current data with the backup from ${absDate(snap.date)} (${snap.entries} entries). A safety copy of the current state is kept first.`,
+    ()=>{
+      try{
+        // stash the current (possibly empty) state as its own snapshot before overwriting, so restore is itself undoable
+        const cur = countEntries(data);
+        if(cur > 0) autoSnapshot();
+        data = JSON.parse(snap.data);
+        persist();
+        ui.recover = false; ui.settings = false;
+        flash("Restored backup from " + absDate(snap.date));
+        ui.sIdx = dueSessionIdx();
+        render();
+      }catch(e){ askAlert("Restore failed", "That backup couldn't be read."); }
+    });
+}
+// On launch: if main data is empty but we have non-empty snapshots, offer recovery
+function checkDataLoss(){
+  if(countEntries(data) === 0){
+    const snaps = loadSnaps();
+    if(snaps.some(s => s.entries > 0)) ui.recover = true;
+  }
+}
+function dismissRecover(){ ui.recover = false; render(); }
+function openBackups(){ ui.backups = true; render(); }
+function closeBackups(){ ui.backups = false; render(); }
+
+function flash(msg){
+  ui.banner = msg;
+  clearTimeout(bannerTimer);
+  bannerTimer = setTimeout(()=>{ ui.banner=null; render(); }, 2500);
+  render();
+}
+
+// ---------- helpers ----------
+const round1 = n => Math.round(n*10)/10;
+function todayISO(){
+  const d = new Date();
+  return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
+}
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+function sessionLastDate(s){
+  let max = null;
+  for(const e of s.exercises){
+    const l = (data.logs[e.id]||[])[0];
+    if(l && (!max || l.date > max)) max = l.date;
+  }
+  return max;
+}
+function levelStreak(log){
+  if(!log || !log.length) return 0;
+  const {weight, reps} = log[0];
+  let n = 0;
+  for(const e of log){ if(e.weight===weight && e.reps===reps) n++; else break; }
+  return n;
+}
+function sessionDoneToday(s){
+  return s.exercises.length > 0 && s.exercises.every(e => {
+    const l = (data.logs[e.id]||[])[0];
+    return l && l.date === todayISO();
+  });
+}
+function dueSessionIdx(){
+  let idx = 0, best;
+  data.sessions.forEach((s,i)=>{
+    const r = sessionLastDate(s) || "";
+    if(best === undefined || r < best){ best = r; idx = i; }
+  });
+  return idx;
+}
+
+function nextTarget(last, inc, log){
+  inc = inc || WEIGHT_STEP;
+  if(!last) return {weight:20, reps:8, sets:4};
+  // full sets = the most sets you've done at this weight (partials don't lower the bar)
+  const S = Math.max(last.sets, ...(log||[]).filter(e=>e.weight===last.weight).map(e=>e.sets));
+  if(last.sets < S) return {weight:last.weight, reps:last.reps, sets:S, partial:true};
+  if(last.weight === 0 && last.reps >= 12) return {weight:0, reps:last.reps+2, sets:S, bw:true}; // bodyweight: keep climbing reps
+  if(last.reps >= 12) return {weight: round1(last.weight+inc), reps:8, sets:S};
+  const r = LADDER.find(x=>x>last.reps) ?? 12;
+  return {weight:last.weight, reps:r, sets:S};
+}
+
+function relDate(iso){
+  const d = new Date(iso+"T00:00:00"), now = new Date();
+  const t0 = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const days = Math.round((t0-d)/86400000);
+  if(days<=0) return "Today";
+  if(days===1) return "Yesterday";
+  if(days<14) return days+" days ago";
+  return d.toLocaleDateString(undefined,{day:"numeric",month:"short"});
+}
+function absDate(iso){
+  const d = new Date(iso+"T00:00:00"), now = new Date();
+  const opts = d.getFullYear()===now.getFullYear()
+    ? {day:"numeric", month:"short"}
+    : {day:"numeric", month:"short", year:"numeric"};
+  return d.toLocaleDateString(undefined, opts);
+}
+
+function numHTML(w,r,s,size,color,labels){
+  const xs = Math.round(size*.6), us = Math.round(size*.42);
+  const u = t => labels ? `<span style="color:var(--dim);font-size:${us}px;font-family:system-ui,-apple-system,sans-serif;font-weight:400;margin-left:2px">${t}</span>` : "";
+  const W = (w === 0) ? "BW" : w + (labels ? "" : "");
+  return `<span class="num" style="font-size:${size}px;${color?`color:${color};`:""}">${w===0?"BW":w}${w===0?"":u(unit())}<span class="x" style="font-size:${xs}px">×</span>${r}${u("reps")}<span class="x" style="font-size:${xs}px">×</span>${s}${u("sets")}</span>`;
+}
+
+// ---------- in-app dialogs (replace prompt/confirm/alert) ----------
+let modalCb = null;
+function askPrompt(title, initial, cb, inputMode){
+  modalCb = cb;
+  ui.modal = {kind:"prompt", title, value: initial ?? "", inputMode: inputMode||"text"};
+  ui.modalFocus = true; render();
+}
+function askConfirm(title, message, cb, danger){
+  modalCb = cb;
+  ui.modal = {kind:"confirm", title, message, danger}; render();
+}
+function askAlert(title, message){
+  modalCb = null;
+  ui.modal = {kind:"alert", title, message}; render();
+}
+function modalOK(){
+  const m = ui.modal; if(!m) return;
+  let v = null;
+  if(m.kind==="prompt"){ const el = document.getElementById("modal-in"); v = el ? el.value : ""; }
+  const cb = modalCb; modalCb = null; ui.modal = null;
+  render();
+  if(m.kind!=="alert" && cb) cb(v);
+}
+function modalCancel(){ modalCb = null; ui.modal = null; render(); }
+
+// ---------- actions (called from onclick) ----------
+function switchSession(i){ ui.sIdx=i; ui.openId=null; ui.histId=null; ui.exOpts=null; render(); }
+function toggleEdit(){ ui.editMode=!ui.editMode; ui.openId=null; ui.histId=null; ui.exOpts=null; render(); }
+function openSettings(){ ui.settings = true; render(); }
+function closeSettings(){ ui.settings = false; render(); }
+
+function openLog(exId){
+  const ex = findEx(exId);
+  ui.inc = ex.inc || WEIGHT_STEP;
+  const last = (data.logs[exId]||[])[0] || null;
+  if(!last){
+    if(ex.start === 0){
+      ui.form = {weight: 0, reps: 8, sets: 4};
+      ui.count = {sets:0, done:false};
+      ui.openId = exId; ui.savedId = null; render();
+      return;
+    }
+    askPrompt("Starting weight for "+ex.name+" ("+unit()+")", ex.start || 20, v=>{
+      const n = parseFloat(v);
+      ui.form = {weight: (!isNaN(n) && n>0) ? round1(n) : (ex.start||20), reps: 8, sets: 4};
+      ui.count = {sets:0, done:false};
+      ui.openId = exId; ui.savedId = null; render();
+    }, "decimal");
+    return;
+  }
+  const t0 = nextTarget(last, ui.inc, data.logs[exId]);
+  stopRest(false);
+  ui.form = t0.partial
+    ? {weight: t0.weight, reps: t0.reps, sets: t0.sets}   // retry the level with full sets
+    : {weight: last.weight, reps: last.reps, sets: last.sets}; // repeat current level
+  ui.adjust = false;
+  ui.count = {sets:0, done:false};
+  ui.openId = exId; ui.savedId = null; render();
+}
+function stepUp(exId){
+  const last = (data.logs[exId]||[])[0];
+  const t = nextTarget(last, ui.inc, data.logs[exId]);
+  ui.form = {weight: t.weight, reps: t.reps, sets: t.sets};
+  ui.adjust = true; // reveal the numbers so the step-up is visible and further-tweakable
+  render();
+}
+function toggleExOpts(exId){ ui.exOpts = ui.exOpts===exId ? null : exId; render(); }
+function toggleAdjust(){ ui.adjust = !ui.adjust; render(); }
+const INC_CYCLE = [1, 2, 2.5, 5];
+function cycleInc(exId){
+  const ex = findEx(exId);
+  const cur = ex.inc || WEIGHT_STEP;
+  const i = INC_CYCLE.indexOf(cur);
+  ex.inc = INC_CYCLE[(i + 1) % INC_CYCLE.length]; // advance; if current isn't in the list, i=-1 → starts at 1
+  persist(); render();
+}
+function closeLog(){ stopRest(false); ui.openId=null; render(); }
+
+function adj(field, delta, min){
+  ui.form[field] = round1(Math.max(min, ui.form[field]+delta)); render();
+}
+function typeVal(field, label, min){
+  askPrompt("Enter "+label, ui.form[field], v=>{
+    const n = parseFloat(v);
+    if(!isNaN(n) && n>=min){ ui.form[field]=round1(n); render(); }
+  }, "decimal");
+}
+
+const SESSION_MET = 4.0; // weight training, moderate effort
+
+let sessInt = null;
+function fmtElapsed(ms){
+  const t = Math.floor(ms/1000), h = Math.floor(t/3600), m = Math.floor((t%3600)/60), sec = t%60;
+  return (h?h+":"+String(m).padStart(2,"0"):m) + ":" + String(sec).padStart(2,"0");
+}
+function tickSession(){
+  const el = document.getElementById("sesstime");
+  if(el && data.active) el.textContent = fmtElapsed(Date.now() - data.active.start);
+}
+function startSession(startAt){
+  data.active = { start: startAt || Date.now() };
+  ui.noSessionPrompt = true;
+  ui.endPrompt = false;
+  persist();
+  clearInterval(sessInt); sessInt = setInterval(tickSession, 1000);
+  render();
+}
+function endSession(){
+  const start = data.active.start;
+  const entries = [];
+  for(const id in data.logs) for(const e of data.logs[id]) if(e.ts && e.ts >= start) entries.push(e);
+  const sets = entries.reduce((a,e)=>a+e.sets,0);
+  const reps = entries.reduce((a,e)=>a+e.reps*e.sets,0);
+  const vol  = Math.round(entries.reduce((a,e)=>a+e.weight*e.reps*e.sets,0));
+  const durMs = Date.now() - start;
+  const bw = data.settings && data.settings.bw;
+  const bwKg = bw ? (unit() === "lb" ? bw * 0.4536 : bw) : null;
+  const kcal = bwKg ? Math.round(SESSION_MET * bwKg * (durMs/3600000)) : null;
+  const mins = durMs / 60000;
+  const density = (vol > 0 && mins >= 1) ? Math.round(vol / mins * 10) / 10 : null;
+  ui.summary = { dur: fmtElapsed(durMs), ex: entries.length, sets, reps, vol, kcal, density };
+  data.active = null;
+  ui.noSessionPrompt = false;
+  ui.endPrompt = false;
+  persist();
+  clearInterval(sessInt); sessInt = null;
+  render();
+}
+function closeSummary(){ ui.summary = null; render(); }
+function setBW(){
+  askPrompt("Your body weight ("+unit()+")", (data.settings && data.settings.bw) || "", v=>{
+    const n = parseFloat(v);
+    if(!isNaN(n) && n >= 30 && n <= 300){
+      data.settings = data.settings || {};
+      data.settings.bw = round1(n);
+      persist(); render();
+    } else {
+      askAlert("Body weight", "Enter a value between 30 and 300 kg.");
+    }
+  }, "decimal");
+}
+
+const REST_DEFAULT = 90;
+function soundOn(){ return !(data.settings && data.settings.sound === false); } // default on
+function toggleSound(){
+  data.settings = data.settings || {};
+  data.settings.sound = !soundOn();
+  persist();
+  if(data.settings.sound) beep(); // preview when switching on
+  render();
+}
+let audioCtx = null;
+function beep(){
+  if(!soundOn()) return;
+  try{
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    if(audioCtx.state === "suspended") audioCtx.resume();
+    const now = audioCtx.currentTime;
+    [0, 0.18].forEach((t, i) => {           // soft double beep
+      const osc = audioCtx.createOscillator(), g = audioCtx.createGain();
+      osc.type = "sine";
+      osc.frequency.value = i === 0 ? 660 : 880;
+      g.gain.setValueAtTime(0.0001, now + t);
+      g.gain.exponentialRampToValueAtTime(0.25, now + t + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + t + 0.14);
+      osc.connect(g); g.connect(audioCtx.destination);
+      osc.start(now + t); osc.stop(now + t + 0.15);
+    });
+  }catch(e){}
+}
+function theme(){ return (data.settings && data.settings.theme) || "auto"; }
+function applyTheme(){
+  const t = theme();
+  const html = document.documentElement, body = document.body;
+  for(const el of [html, body]){
+    if(!el) continue;
+    el.classList.remove("theme-dark","theme-light");
+    if(t !== "auto") el.classList.add("theme-"+t);
+  }
+  // Read the resolved background from the cascade and pin it inline, so iOS Safari
+  // repaints the page canvas (not just child elements) when the theme changes.
+  const bg = getComputedStyle(html).getPropertyValue("--bg").trim() || "#131518";
+  html.style.background = bg;
+  if(body) body.style.background = bg;
+  const dark = t==="dark" || (t==="auto" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if(meta) meta.setAttribute("content", dark ? "#131318" : "#FBFBFD");
+}
+function cycleTheme(){
+  const order = ["auto","dark","light"];
+  data.settings = data.settings || {};
+  data.settings.theme = order[(order.indexOf(theme())+1) % 3];
+  persist(); applyTheme(); render();
+}
+function unit(){ return (data.settings && data.settings.unit) || "kg"; }
+function toggleUnit(){
+  data.settings = data.settings || {};
+  data.settings.unit = unit() === "kg" ? "lb" : "kg";
+  persist();
+  flash("Labels switched to " + data.settings.unit + " \u2014 existing numbers aren't converted.");
+}
+function restSeconds(){ return (data.settings && data.settings.rest) || REST_DEFAULT; }
+let restInt = null;
+function startRest(){
+  const total = restSeconds();
+  ui.rest = { until: Date.now() + total*1000, total };
+  clearInterval(restInt);
+  restInt = setInterval(tickRest, 1000);
+}
+function setRest(){
+  askPrompt("Rest timer (seconds)", restSeconds(), v=>{
+    const n = parseInt(v, 10);
+    if(!isNaN(n) && n >= 10 && n <= 600){
+      data.settings = data.settings || {};
+      data.settings.rest = n;
+      persist(); render();
+    } else {
+      askAlert("Rest timer", "Enter a value between 10 and 600 seconds.");
+    }
+  }, "numeric");
+}
+function tickRest(){
+  if(!ui.rest || !ui.openId){ stopRest(false); return; }
+  const remain = Math.max(0, Math.round((ui.rest.until - Date.now())/1000));
+  const fill = document.getElementById("restfill"), txt = document.getElementById("resttime");
+  if(remain <= 0){
+    stopRest(false);
+    if(navigator.vibrate) navigator.vibrate(300); // Android; iOS Safari doesn't support vibration
+    beep(); // works on iOS (user tapped the set pad, so audio is unlocked)
+    if(txt){ txt.textContent = "Go! \u{1F4AA}"; if(fill) fill.style.width = "0%"; }
+    return;
+  }
+  if(fill) fill.style.width = (remain/ui.rest.total*100) + "%";
+  if(txt) txt.textContent = Math.floor(remain/60) + ":" + String(remain%60).padStart(2,"0") + " rest \u00b7 tap to skip";
+}
+function stopRest(rerender){
+  clearInterval(restInt); restInt = null; ui.rest = null;
+  if(rerender !== false) render();
+}
+function tapSet(){
+  // unlock audio within this user gesture so the end-of-rest beep can play later
+  if(soundOn() && !audioCtx){ try{ audioCtx = new (window.AudioContext||window.webkitAudioContext)(); }catch(e){} }
+  if(audioCtx && audioCtx.state === "suspended") audioCtx.resume();
+  const c = ui.count; if(c.done) return;
+  c.sets++;
+  if(c.sets >= ui.form.sets){ c.done = true; stopRest(false); }
+  else startRest();
+  render();
+}
+function undoSet(){
+  const c = ui.count;
+  if(c.sets > 0){ c.sets--; c.done = false; render(); }
+}
+function resetCount(){ ui.count = {sets:0, done:false}; render(); }
+
+function countedSets(){
+  const c = ui.count;
+  if(!c || c.sets===0) return null; // counter untouched
+  return c.sets;
+}
+
+function prReport(prev, entry){
+  if(!prev.length) return null; // first entry is a baseline, not a PR
+  const maxW = Math.max(...prev.map(e=>e.weight));
+  if(entry.weight > maxW) return {kind:"weight", now:entry.weight, was:maxW};
+  if(entry.weight === maxW){
+    const bestR = Math.max(...prev.filter(e=>e.weight===maxW).map(e=>e.reps));
+    if(entry.reps > bestR) return {kind:"reps", now:entry.reps, was:bestR, w:entry.weight};
+  }
+  return null;
+}
+
+function saveLog(exId){
+  const date = todayISO();
+  const cs = countedSets();
+  const entry = {date, ts: Date.now(), ...ui.form};
+  if(cs !== null) entry.sets = Math.max(1, cs);
+  const pr = prReport(data.logs[exId]||[], entry);
+  data.logs[exId] = [entry, ...(data.logs[exId]||[])];
+  persist();
+  ui.savedId = exId;
+  stopRest(false);
+  if(pr){
+    ui.pr = {exId, ...pr};
+    setTimeout(()=>{ if(ui.pr && ui.pr.exId===exId){ ui.pr=null; render(); } }, 4500);
+  }
+  render();
+  setTimeout(()=>{ if(ui.savedId===exId){ ui.openId=null; ui.savedId=null; render(); } }, 900);
+
+  // Forgot to press Start? Offer it once, backdated to this first set's time.
+  if(!data.active && !ui.noSessionPrompt){
+    const firstTs = entry.ts;
+    setTimeout(()=>{
+      if(data.active || ui.noSessionPrompt) return;
+      askConfirm("Start a session?", "Track time and calories for this workout? Timing will count from the set you just logged.",
+        ()=> startSession(firstTs),
+        false);
+      ui.noSessionPrompt = true; // don't ask again this app session, whatever they choose
+    }, 950);
+  }
+
+  // Finished everything? If a session is running and every exercise here is now
+  // logged today, offer to end it — once per session, and not if they've dismissed it.
+  if(data.active && !ui.endPrompt && sessionDoneToday(session)){
+    setTimeout(()=>{
+      if(!data.active || ui.endPrompt) return;
+      ui.endPrompt = true;
+      askConfirm("End session?", "Every exercise here is logged for today. Wrap up and see your summary?",
+        ()=> endSession(),
+        false);
+    }, 1000);
+  }
+}
+
+function toggleHist(exId){
+  if(ui.editMode) return;
+  ui.histId = ui.histId===exId ? null : exId; render();
+}
+function delEntry(exId, idx){
+  const e = data.logs[exId][idx];
+  askConfirm("Delete entry?", `${e.weight} × ${e.reps} × ${e.sets} from ${absDate(e.date)} will be deleted.`, ()=>{
+    data.logs[exId].splice(idx,1); persist(); render();
+  }, true);
+}
+
+function renameEx(exId){
+  const ex = findEx(exId);
+  askPrompt("Rename exercise", ex.name, name=>{
+    if(name && name.trim()){ ex.name = name.trim(); persist(); render(); }
+  });
+}
+function showInfo(exId){
+  const ex = findEx(exId);
+  const d = ex && exDesc(ex.name);
+  if(d) askAlert(ex.name, d);
+}
+function delEx(exId){
+  const ex = findEx(exId);
+  askConfirm("Remove exercise?", `"${ex.name}" and its history will be deleted.`, ()=>{
+    data.sessions.forEach(s => s.exercises = s.exercises.filter(e=>e.id!==exId));
+    delete data.logs[exId];
+    persist(); render();
+  }, true);
+}
+function moveEx(exId, dir){
+  const list = data.sessions[ui.sIdx].exercises;
+  const i = list.findIndex(e => e.id === exId);
+  const j = i + dir;
+  if(i < 0 || j < 0 || j >= list.length) return;
+  [list[i], list[j]] = [list[j], list[i]];
+  persist(); render();
+}
+const CATALOG = [
+  ["Chest", [["Bench press",20],["Incline bench press",15],["Chest press",20],["Chest fly",8],["Press-up",0]]],
+  ["Shoulders", [["Shoulder press",12.5],["Lateral raise",5],["Cable lateral raise",5],["Front raise",5],["Face pull",15],["Rear delt fly",7.5],["Shrug",20]]],
+  ["Back", [["Lat pulldown",30],["Seated row",20],["Barbell row",20],["Pull up",0],["Deadlift",40],["Romanian deadlift",30]]],
+  ["Arms", [["Biceps curl",10],["Machine biceps curl",15],["Hammer curl",8],["Triceps pushdown",15],["Tricep overhead",10],["Dips",0]]],
+  ["Legs", [["Squat",30],["Leg press",50],["Leg curl",20],["Leg extension",20],["Calf raise",30],["Lunge",10],["Hip thrust",30]]]
+];
+function addEx(){ ui.picker = true; render(); }
+function closePicker(){ ui.picker = false; render(); }
+function pickEx(name, start){
+  const id = name.toLowerCase().replace(/[^a-z0-9]+/g,"-") + "-" + Date.now().toString(36);
+  data.sessions[ui.sIdx].exercises.push({id, name, start});
+  ui.picker = false;
+  persist(); render();
+}
+function typeEx(){
+  ui.picker = false;
+  askPrompt("Exercise name", "", name=>{
+    if(!name || !name.trim()) return;
+    const id = name.toLowerCase().replace(/[^a-z0-9]+/g,"-") + "-" + Date.now().toString(36);
+    data.sessions[ui.sIdx].exercises.push({id, name:name.trim()});
+    persist(); render();
+  });
+}
+function addSession(){
+  askPrompt("Session name", "Session "+(data.sessions.length+1), name=>{
+    if(!name || !name.trim()) return;
+    data.sessions.push({id:"s"+Date.now().toString(36), name:name.trim(), exercises:[]});
+    ui.sIdx = data.sessions.length-1;
+    persist(); render();
+  });
+}
+function renameSession(){
+  const s = data.sessions[ui.sIdx];
+  askPrompt("Rename session", s.name, name=>{
+    if(name && name.trim()){ s.name = name.trim(); persist(); render(); }
+  });
+}
+function delSession(){
+  if(data.sessions.length <= 1){ askAlert("Can't delete", "You need at least one session."); return; }
+  const s = data.sessions[ui.sIdx];
+  askConfirm("Delete session?", `"${s.name}" and all its exercises and history will be deleted.`, ()=>{
+    s.exercises.forEach(e => delete data.logs[e.id]);
+    data.sessions.splice(ui.sIdx, 1);
+    ui.sIdx = 0;
+    persist(); render();
+  }, true);
+}
+function findEx(exId){
+  for(const s of data.sessions){ const e = s.exercises.find(e=>e.id===exId); if(e) return e; }
+}
+function sessionIdxOf(exId){
+  for(let i=0;i<data.sessions.length;i++){ if(data.sessions[i].exercises.some(e=>e.id===exId)) return i; }
+  return -1;
+}
+// Keep an in-progress set as a draft, so a mid-workout interruption (opening
+// settings, locking the phone between sets, or iOS discarding the tab) never
+// loses your counting. Written only when it changes; restored on next load.
+function syncDraft(){
+  const dr = ui.openId ? {openId:ui.openId, form:ui.form, count:ui.count} : null;
+  if(JSON.stringify(dr) !== JSON.stringify(data.draft || null)){
+    if(dr) data.draft = dr; else delete data.draft;
+    persist();
+  }
+}
+
+// ---------- export / import ----------
+function exportJSON(){
+  const blob = new Blob([JSON.stringify(data,null,2)],{type:"application/json"});
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "gym-tracker-backup-"+todayISO()+".json";
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(()=>URL.revokeObjectURL(a.href), 5000);
+  if(!(data.settings && data.settings.exportTipSeen)){
+    askAlert("Backup saved",
+      "In the share/save sheet, choose Save to Files \u2192 iCloud Drive so your backup is safe even if you lose this phone. Saving only to \u201cOn My iPhone\u201d won\u2019t survive a lost device.");
+    data.settings = data.settings || {};
+    data.settings.exportTipSeen = true;
+    persist();
+  } else {
+    flash("Backup saved \u00b7 keep it in iCloud Drive");
+  }
+}
+document.getElementById("filein").addEventListener("change", e=>{
+  const file = e.target.files[0]; if(!file) return;
+  const r = new FileReader();
+  r.onload = ()=>{
+    try{
+      const obj = JSON.parse(r.result);
+      if(!Array.isArray(obj.sessions) || typeof obj.logs!=="object") throw 0;
+      autoSnapshot(); // preserve current data as a backup before the import replaces it
+      data = obj; persist(); flash("Backup restored");
+    }catch(err){ flash("That file isn't a valid backup"); }
+  };
+  r.readAsText(file); e.target.value="";
+});
+
+// ---------- render ----------
+function render(){
+  syncDraft();
+  if(ui.recover){
+    const snaps = loadSnaps().filter(s=>s.entries>0);
+    if(snaps.length){
+      const top = snaps[0];
+      let body = `<div class="overlay"><div class="modal" onclick="event.stopPropagation()">
+        <h3>Restore your data?</h3>
+        <p style="font-size:13px;color:var(--dim);line-height:1.5;margin-bottom:12px">This device has no workouts loaded, but an automatic backup was found. Restore it?</p>
+        <button class="save" style="margin-bottom:8px" onclick="restoreSnap(${loadSnaps().indexOf(top)})">Restore ${top.entries} entries from ${absDate(top.date)}</button>
+        <button class="cancel" style="width:100%" onclick="dismissRecover()">Not now</button>
+      </div></div>`;
+      document.getElementById("app").innerHTML = body;
+      return;
+    }
+    ui.recover = false;
+  }
+  if(data.sessions.length === 0){
+    let p = `<div class="hdr"><div class="logo">Weights<b>Logger</b></div></div>
+      <div style="margin:6px 0 18px">
+        <div style="font-size:22px;font-weight:700;margin-bottom:6px">How do you train?</div>
+        <div style="font-size:14px;color:var(--dim);line-height:1.5">Pick a starting point — you can rename, add, or remove anything later.</div>
+      </div>`;
+    for(const t of TEMPLATES){
+      p += `<div class="tcard" onclick="applyTemplate('${t.key}')">
+        <div class="trow"><span class="tname">${t.name}</span>${t.tag?`<span class="ttag">${t.tag}</span>`:""}</div>
+        <div class="tdesc">${t.desc}</div>
+      </div>`;
+    }
+    p += `<div class="foot">No account. No setup forms. Your data stays on this phone.</div>`;
+    document.getElementById("app").innerHTML = p;
+    return;
+  }
+  if(ui.sIdx >= data.sessions.length) ui.sIdx = 0;
+  const s = data.sessions[ui.sIdx];
+  let h = `
+  <div class="hdr">
+    <div class="logo">Weights<b>Logger</b></div>
+    <div class="hbtns">
+      <button class="pill" onclick="openSettings()">Settings</button>
+      <button class="pill ${ui.editMode?"on":""}" onclick="toggleEdit()">${ui.editMode?"Done":"Edit"}</button>
+    </div>
+  </div>`;
+
+  if(!storageOk) h += `<div class="banner warn">Saving is unavailable — use Export to keep a backup.</div>`;
+  if(ui.banner) h += `<div class="banner">${esc(ui.banner)}</div>`;
+
+  const due = dueSessionIdx();
+  h += `<div class="tabs">` + data.sessions.map((x,i)=>{
+    const d = sessionLastDate(x);
+    return `<button class="tab ${i===ui.sIdx?"on":""}" onclick="switchSession(${i})">${esc(x.name)}
+      <div class="tabsub">${d?relDate(d):"—"}${i===due?' <span style="color:var(--amber)">· next</span>':""}</div></button>`;
+  }).join("") + `</div>`;
+
+  if(!ui.editMode){
+    h += data.active
+      ? `<div class="sessbar"><span class="stime">\u23F1 <b id="sesstime">${fmtElapsed(Date.now()-data.active.start)}</b></span><button class="endbtn" onclick="endSession()">End session</button></div>`
+      : `<button class="startsess" onclick="startSession()">\u25B6 Start session</button>`;
+  }
+
+  if(ui.editMode){
+    h += `<div class="cbtns" style="margin-bottom:16px">
+      <button class="sbtn" onclick="addSession()">+ Session</button>
+      <button class="sbtn" onclick="renameSession()">Rename session</button>
+      <button class="sbtn" style="border-color:var(--red);color:var(--red)" onclick="delSession()">Delete session</button>
+    </div>`;
+  }
+
+  if(!ui.editMode && sessionDoneToday(s)){
+    const due = dueSessionIdx();
+    h += `<div class="banner" style="border-color:var(--done-line);color:var(--done)">${esc(s.name)} complete ✓${data.sessions.length>1?` · up next: ${esc(data.sessions[due].name)}`:""}</div>`;
+  }
+
+  for(const ex of s.exercises){
+    const log = data.logs[ex.id]||[];
+    const last = log[0]||null;
+    const inc = ex.inc || WEIGHT_STEP;
+    const t = last ? nextTarget(last, inc, log) : {weight: ex.start || 20, reps: 8, sets: 4};
+    h += `<div class="card"><div class="crow">
+      <div class="cmain" onclick="${ui.editMode?`toggleExOpts('${ex.id}')`:`toggleHist('${ex.id}')`}">`;
+    const infoBtn = exDesc(ex.name) ? `<button class="info" onclick="event.stopPropagation();showInfo('${ex.id}')" aria-label="What is this exercise?">i</button>` : "";
+    if(ui.editMode){
+      h += `<div class="exname">${esc(ex.name)}${infoBtn}</div>
+            <div class="date">Weight step: ${inc} ${unit()}</div>`;
+    } else {
+      h += `<div class="exname">${esc(ex.name)}${infoBtn}</div>`;
+      const desc = exDesc(ex.name);
+      h += last
+        ? `<div class="lastline">${numHTML(last.weight,last.reps,last.sets,24,"",true)}<span class="date">${absDate(last.date)}</span></div>`
+        : `<div class="date">No entries yet</div>${desc?`<div class="exdesc">${esc(desc)}</div>`:""}`;
+      if(last){
+        const streak = levelStreak(log);
+        if(t.partial){
+          h += `<div class="next">Next step&nbsp;&nbsp;${numHTML(t.weight,t.reps,t.sets,15,"var(--amber)")} <span style="color:var(--dim)">· finish all sets</span></div>`;
+        } else if(streak >= 3){
+          h += `<div class="next">${streak} sessions at this level — ready for ${numHTML(t.weight,t.reps,t.sets,15,"var(--amber)")}?</div>`;
+        } else {
+          h += `<div class="next">Next step&nbsp;&nbsp;${numHTML(t.weight,t.reps,t.sets,15,"var(--amber)")}${t.bw?' <span style="color:var(--dim)">· add weight any time</span>':(last.reps>=12?' <span style="color:var(--dim)">· weight up</span>':"")}${streak===2?' <span style="color:var(--dim)">· 2 sessions here</span>':""}</div>`;
+        }
+      } else {
+        h += `<div class="next">First time — tap Log to set your start weight</div>`;
+      }
+    }
+    h += `</div>`;
+    if(ui.editMode){
+      const open = ui.exOpts === ex.id;
+      const i = s.exercises.indexOf(ex), atTop = i===0, atEnd = i===s.exercises.length-1;
+      h += `<span class="chev" onclick="toggleExOpts('${ex.id}')">${open?"⌄":"›"}</span></div>`;
+      if(open){
+        h += `<div class="exopts">
+          <div class="optrow"><span>Move</span><span class="chips">
+            <button ${atTop?"disabled":""} onclick="moveEx('${ex.id}',-1)" aria-label="Move up">▲</button>
+            <button ${atEnd?"disabled":""} onclick="moveEx('${ex.id}',1)" aria-label="Move down">▼</button>
+          </span></div>
+          <button class="optrow" onclick="cycleInc('${ex.id}')"><span>Weight step</span><span class="v">${inc} ${unit()}</span></button>
+          <button class="optrow" onclick="renameEx('${ex.id}')"><span>Rename</span><span class="v">›</span></button>
+          <button class="optrow danger" onclick="delEx('${ex.id}')"><span>Delete exercise</span><span class="v">›</span></button>
+        </div>`;
+      }
+    } else {
+      if(ui.openId!==ex.id){
+        h += `<button class="logbtn" onclick="openLog('${ex.id}')">Log</button>`;
+      }
+      h += `</div>`; // crow
+    }
+
+    if(ui.pr && ui.pr.exId===ex.id){
+      const p = ui.pr;
+      h += `<div class="pr">\ud83c\udfc6 ${p.kind==="weight"
+        ? `New best — ${p.now} ${unit()} <span style="font-weight:400;opacity:.8">(up from ${p.was})</span>`
+        : `Rep record at ${p.w===0?"BW":p.w+" "+unit()} — ${p.now} reps <span style="font-weight:400;opacity:.8">(was ${p.was})</span>`}</div>`;
+    }
+
+    if(ui.openId===ex.id && !ui.editMode){
+      const f = ui.form;
+      const stepRow = (lbl,field,step,min,val)=>`
+        <div class="step">
+          <span class="lbl">${lbl}</span>
+          <button class="pm" onclick="adj('${field}',-${step},${min})" aria-label="Decrease ${lbl}">−</button>
+          <span class="val" onclick="typeVal('${field}','${lbl}',${min})" title="Tap to type">${val}</span>
+          <button class="pm" onclick="adj('${field}',${step},${min})" aria-label="Increase ${lbl}">+</button>
+        </div>`;
+      const c = ui.count;
+      const counter = c.done
+        ? `<div class="counter done">
+             <button class="undo" onclick="event.stopPropagation();undoSet()" aria-label="Undo a set">−</button>
+             <div onclick="tapSet()" style="cursor:default">
+               <div class="donemsg">All ${f.sets} sets done ✓</div>
+               <div class="of">tap − to undo a set</div>
+             </div>
+           </div>`
+        : `<div class="counter" onclick="tapSet()">
+             ${c.sets>0?`<button class="undo" onclick="event.stopPropagation();undoSet()" aria-label="Undo a set">−</button>`:""}
+             <div class="setlbl">Tap when you finish a set</div>
+             <div class="big">${c.sets}</div>
+             <div class="of">of ${f.sets} sets</div>
+           </div>`;
+      h += `<div class="panel">
+        ${counter}
+        ${(()=>{
+          if(!last || f.weight!==last.weight || f.reps!==last.reps) return "";
+          const st = nextTarget(last, inc, log), sk = levelStreak(log);
+          if(st.partial) return "";
+          return `<button class="stepup ${sk>=3?"ready":""}" onclick="stepUp('${ex.id}')">${sk>=3?"You're ready — try":"Feeling strong? Try"} ${st.weight===0?"BW":st.weight} × ${st.reps}</button>`;
+        })()}
+        ${ui.rest ? `<div class="rest" onclick="stopRest()"><div class="restfill" id="restfill"></div><span id="resttime"></span></div>` : ""}
+        <button class="adjtoggle" onclick="toggleAdjust()">${ui.adjust?"Hide" : "Change weight or reps"} · ${f.weight===0?"BW":f.weight} × ${f.reps} × ${f.sets}</button>
+        ${ui.adjust ? `
+          ${stepRow(unit(),"weight",ui.inc||WEIGHT_STEP,0,f.weight)}
+          ${stepRow("reps","reps",1,1,f.reps)}
+          ${stepRow("sets","sets",1,1,f.sets)}` : ""}
+        ${(()=>{ const cs=countedSets(); return cs!==null && cs!==f.sets
+          ? `<div class="caption">Counter: ${cs} set${cs===1?"":"s"} done — will save ${f.weight===0?"BW":f.weight} × ${f.reps} × ${cs}</div>` : ""; })()}
+        <div class="actions">
+          <button class="cancel" onclick="closeLog()">Cancel</button>
+          <button class="save ${ui.savedId===ex.id?"done":""}" onclick="saveLog('${ex.id}')">
+            ${ui.savedId===ex.id?(ui.pr&&ui.pr.exId===ex.id?"New PR! \ud83c\udfc6":"Saved ✓"):"Save"}</button>
+        </div></div>`;
+    }
+
+    if(ui.histId===ex.id && !ui.editMode && log.length){
+      h += `<div class="histhead">History \u00b7 ${log.length} session${log.length===1?"":"s"}</div>
+        <div class="hist">` + log.map((e,i)=>`
+        <div class="hrow">
+          <span class="date">${absDate(e.date)}</span>
+          ${numHTML(e.weight,e.reps,e.sets,17)}
+          <button class="hx" onclick="delEntry('${ex.id}',${i})" aria-label="Delete entry">×</button>
+        </div>`).join("") + `</div>`;
+    }
+    h += `</div>`; // card
+  }
+
+  if(s.exercises.length === 0){
+    h += `<div class="empty">
+      <div style="font-size:34px">\u{1F3CB}\uFE0F</div>
+      <div class="etitle">Nothing here yet</div>
+      <div class="edesc">Add your first exercise below.<br>Use standard names like \u201cSquat\u201d or \u201cBench press\u201d and a description appears automatically.</div>
+    </div>`;
+  }
+
+  h += `<button class="addbtn" onclick="addEx()">+ Add exercise to ${esc(s.name)}</button>
+  <div class="foot">Tap an exercise name to see history · repeat your level until it feels solid, then step up: 8 → 10 → 12 reps, then more weight<br>
+  Tip: in Safari use Share → Add to Home Screen to use this like an app</div>`;
+
+  if(ui.backups){
+    const snaps = loadSnaps();
+    const rows = snaps.map((s,i)=> s.entries>0
+      ? `<button class="pitem" onclick="restoreSnap(${i})">${absDate(s.date)} <span style="color:var(--dim);font-size:12px">· ${s.entries} entries</span></button>`
+      : "").join("") || `<div style="color:var(--dim);font-size:13px;padding:8px 0">No backups yet.</div>`;
+    h += `<div class="overlay" onclick="closeBackups()"><div class="modal pmodal" onclick="event.stopPropagation()">
+      <h3>Restore from backup</h3>
+      <button class="sheetx" onclick="closeBackups()" aria-label="Close">✕</button>
+      <p style="font-size:12px;color:var(--dim);line-height:1.5;margin-bottom:10px">Automatic on-device backups, newest first. Restoring keeps a safety copy of the current data first.</p>
+      <div class="plist">${rows}</div>
+    </div></div>`;
+  }
+
+  if(ui.settings){
+    const bw = (data.settings&&data.settings.bw) ? data.settings.bw+" "+unit() : "Not set";
+    const srow = (label, val, fn) => `<button class="setrow" onclick="${fn}"><span>${label}</span><span class="setval">${val}</span></button>`;
+    const srowGo = (label, val, fn) => `<button class="setrow" onclick="${fn}"><span>${label}</span><span class="setval">${val} ›</span></button>`;
+    h += `<div class="overlay" onclick="closeSettings()"><div class="modal" onclick="event.stopPropagation()">
+      <h3>Settings</h3>
+      <button class="sheetx" onclick="closeSettings()" aria-label="Close">✕</button>
+      ${srow("Units", unit(), "toggleUnit()")}
+      ${srow("Theme", theme()==="auto"?"Auto":theme()==="dark"?"Dark":"Light", "cycleTheme()")}
+      ${srowGo("Rest timer", restSeconds()+" s", "setRest()")}
+      ${srow("Timer sound", soundOn()?"On":"Off", "toggleSound()")}
+      ${srowGo("Body weight", bw, "setBW()")}
+      <div class="setgrp">Data &amp; backup</div>
+      <button class="setrow" onclick="closeSettings();exportJSON()"><span>Export backup file</span><span class="setval">Save ›</span></button>
+      <button class="setrow" onclick="closeSettings();document.getElementById('filein').click()"><span>Import backup file</span><span class="setval">Load ›</span></button>
+      ${(()=>{ const n = loadSnaps().filter(s=>s.entries>0).length;
+        return n ? `<button class="setrow" onclick="openBackups()"><span>Restore from auto-backup</span><span class="setval">${n} ›</span></button>` : ""; })()}
+      <div class="verline">Weights Logger · ${APP_VERSION}</div>
+    </div></div>`;
+  }
+
+  if(ui.picker){
+    let pk = "";
+    for(const [grp, items] of CATALOG){
+      pk += `<div class="pgrp">${grp}</div>` + items.map(([n, w]) =>
+        `<button class="pitem" onclick="pickEx('${n.replace(/'/g,"\\'")}',${w})">${n}${w===0?' <span style="color:var(--dim);font-size:11px">Bodyweight</span>':""}</button>`
+      ).join("");
+    }
+    h += `<div class="overlay" onclick="closePicker()"><div class="modal pmodal" onclick="event.stopPropagation()">
+      <h3>Add exercise</h3>
+      <button class="sheetx" onclick="closePicker()" aria-label="Close">✕</button>
+      <div class="plist">${pk}</div>
+      <div class="row" style="margin-top:12px">
+        <button class="cancel" onclick="closePicker()">Cancel</button>
+        <button class="save" onclick="typeEx()">Type my own…</button>
+      </div></div></div>`;
+  }
+
+  if(ui.summary){
+    const y = ui.summary;
+    const row = (k,v)=>`<div class="srow"><span>${k}</span><span class="sval">${v}</span></div>`;
+    h += `<div class="overlay" onclick="closeSummary()"><div class="modal" onclick="event.stopPropagation()">
+      <h3>Session complete \ud83c\udfc6</h3>
+      ${row("Duration", y.dur)}
+      ${row("Exercises logged", y.ex)}
+      ${row("Total sets", y.sets)}
+      ${row("Total reps", y.reps)}
+      ${row("Weight lifted", y.vol.toLocaleString()+" "+unit())}
+      ${y.density !== null ? row("Density", y.density+" "+unit()+"/min") : ""}
+      ${y.kcal !== null ? row("Calories (est.)", "~"+y.kcal+" kcal")
+        : `<div class="srow"><span style="color:var(--dim);font-size:12px">Set your body weight in Edit to estimate calories</span></div>`}
+      <div class="row" style="margin-top:14px"><button class="save" onclick="closeSummary()">Done</button></div>
+    </div></div>`;
+  }
+
+  if(ui.modal){
+    const m = ui.modal;
+    h += `<div class="overlay" onclick="modalCancel()"><div class="modal" onclick="event.stopPropagation()">
+      <h3>${esc(m.title)}</h3>
+      ${m.message?`<p>${esc(m.message)}</p>`:""}
+      ${m.kind==="prompt"?`<input id="modal-in" value="${esc(String(m.value))}" inputmode="${m.inputMode}" onkeydown="if(event.key==='Enter')modalOK()">`:""}
+      <div class="row">
+        ${m.kind==="alert"
+          ? `<button class="save" onclick="modalOK()">OK</button>`
+          : `<button class="cancel" onclick="modalCancel()">Cancel</button>
+             <button class="save" style="${m.danger?"background:var(--red);color:#fff":""}" onclick="modalOK()">${m.danger?"Delete":"OK"}</button>`}
+      </div></div></div>`;
+  }
+
+  document.getElementById("app").innerHTML = h;
+  if(ui.modalFocus){
+    const mi = document.getElementById("modal-in");
+    if(mi){ mi.focus(); mi.select(); }
+    ui.modalFocus = false;
+  }
+}
+applyTheme();
+checkDataLoss();
+window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", ()=>{ if(theme()==="auto") applyTheme(); });
+ui.sIdx = dueSessionIdx();
+// Restore an interrupted set, if one was in progress
+if(data.draft && findEx(data.draft.openId)){
+  const si = sessionIdxOf(data.draft.openId);
+  if(si >= 0){
+    ui.sIdx = si;
+    ui.openId = data.draft.openId;
+    ui.form = data.draft.form;
+    ui.count = data.draft.count;
+    ui.inc = (findEx(data.draft.openId).inc) || WEIGHT_STEP;
+  }
+}
+render();
+if(data.active){ sessInt = setInterval(tickSession, 1000); }
+// Offline support: registers only when sw.js is hosted alongside this file; harmless otherwise
+if("serviceWorker" in navigator){
+  navigator.serviceWorker.register("sw.js").catch(()=>{});
+}
+</script>
+</body>
+</html>
