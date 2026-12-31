@@ -86,6 +86,8 @@
       detects changes from another device and asks which copy to keep; draft/active session stay on the phone
   [x] Forgotten password: emailed Supabase link returns here with #access_token&type=recovery → set new password.
       Needs Site URL set to this page in Supabase → Authentication → URL Configuration
+  [x] Design sheet: 8 colours with swatches + Auto/Light/Dark, replaces tap-to-cycle; open sheets no longer
+      replay their entrance animation on each re-render (paint adds .still)
   [ ] Future: auto-deload, charts, per-exercise rest length setting; iCloud/CloudKit sync (native)
 -->
 <html lang="en">
@@ -101,14 +103,14 @@
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Chivo:wght@600;700;900&family=Space+Grotesk:wght@500;600;700&display=swap');
 /* COURT — dark: indigo-charcoal with a bright violet accent */
-:root, .theme-dark{
+:root, .theme-dark, .look-court.theme-dark{
   --bg:#131318; --card:#1D1D26; --card-up:#25252F; --line:#32323E;
   --text:#ECECF2; --dim:#8E8E9C; --amber:#A78BFA; --amber-dark:#241E3A; --red:#F2555A;
   --on-amber:#1A1030; --pr-text:#C4B5FD; --done:#7BC67E; --done-line:#2E7D32;
   --font:'Space Grotesk',sans-serif; --numw:700;
 }
 /* COURT — light: bright white, deep violet accent */
-.theme-light{
+.theme-light, .look-court.theme-light{
   --bg:#FBFBFD; --card:#FFFFFF; --card-up:#F4F2FB; --line:#EAEAF2;
   --text:#141419; --dim:#7A7A88; --amber:#5B21B6; --amber-dark:#F1EBFC; --red:#DC2A31;
   --on-amber:#FFFFFF; --pr-text:#5B21B6; --done:#2E7D32; --done-line:#2E7D32;
@@ -143,11 +145,66 @@
   --text:#1B1914; --dim:#6E6859; --amber:#8F5A00; --amber-dark:#FCF1DA; --red:#C9252C;
   --on-amber:#FFFFFF; --pr-text:#7D4E00; --done:#2E7D32; --done-line:#2E7D32;
 }
+/* BLUE */
+.look-blue.theme-dark{
+  --bg:#10151C; --card:#19202A; --card-up:#222B37; --line:#313D4C;
+  --text:#EBF0F6; --dim:#8F9CAB; --amber:#5AA9FF; --amber-dark:#14283F; --red:#F2555A;
+  --on-amber:#04182E; --pr-text:#A9D2FF; --done:#7BC67E; --done-line:#2E7D32;
+}
+.look-blue.theme-light{
+  --bg:#F6F9FC; --card:#FFFFFF; --card-up:#EDF3FA; --line:#DCE5EF;
+  --text:#131920; --dim:#5F6C7A; --amber:#1660B8; --amber-dark:#E6F0FC; --red:#C9252C;
+  --on-amber:#FFFFFF; --pr-text:#124E96; --done:#2E7D32; --done-line:#2E7D32;
+}
+/* TEAL */
+.look-teal.theme-dark{
+  --bg:#0F1717; --card:#182222; --card-up:#202D2D; --line:#2F4040;
+  --text:#E9F2F1; --dim:#8CA09E; --amber:#2FD0C0; --amber-dark:#0F3230; --red:#F2555A;
+  --on-amber:#02211E; --pr-text:#97EBE2; --done:#7BC67E; --done-line:#2E7D32;
+}
+.look-teal.theme-light{
+  --bg:#F4FAF9; --card:#FFFFFF; --card-up:#E9F4F2; --line:#D6E6E3;
+  --text:#111A19; --dim:#5A6D6A; --amber:#0B7168; --amber-dark:#DFF4F1; --red:#C9252C;
+  --on-amber:#FFFFFF; --pr-text:#085A53; --done:#2E7D32; --done-line:#2E7D32;
+}
+/* GREEN */
+.look-green.theme-dark{
+  --bg:#111612; --card:#1A211B; --card-up:#232C24; --line:#334035;
+  --text:#EBF1EB; --dim:#93A094; --amber:#6CCB5F; --amber-dark:#1A3318; --red:#F2555A;
+  --on-amber:#08210A; --pr-text:#B4E8AC; --done:#7BC67E; --done-line:#2E7D32;
+}
+.look-green.theme-light{
+  --bg:#F7FAF6; --card:#FFFFFF; --card-up:#EDF5EB; --line:#DCE8D9;
+  --text:#141A13; --dim:#616D5F; --amber:#2B7223; --amber-dark:#E5F4E2; --red:#C9252C;
+  --on-amber:#FFFFFF; --pr-text:#205A1A; --done:#2E7D32; --done-line:#2E7D32;
+}
+/* PINK */
+.look-pink.theme-dark{
+  --bg:#19131A; --card:#231B23; --card-up:#2E242E; --line:#41343F;
+  --text:#F5EDF3; --dim:#A5949F; --amber:#FF7EB6; --amber-dark:#3D1A2C; --red:#F2555A;
+  --on-amber:#330A1D; --pr-text:#FFBAD8; --done:#7BC67E; --done-line:#2E7D32;
+}
+.look-pink.theme-light{
+  --bg:#FDF8FA; --card:#FFFFFF; --card-up:#FAEFF4; --line:#F0DEE7;
+  --text:#1D1419; --dim:#77646E; --amber:#B5246B; --amber-dark:#FCE8F1; --red:#C9252C;
+  --on-amber:#FFFFFF; --pr-text:#931B56; --done:#2E7D32; --done-line:#2E7D32;
+}
+/* GRAPHITE */
+.look-mono.theme-dark{
+  --bg:#121212; --card:#1C1C1C; --card-up:#262626; --line:#383838;
+  --text:#F2F2F2; --dim:#9A9A9A; --amber:#E6E6E6; --amber-dark:#303030; --red:#F2555A;
+  --on-amber:#161616; --pr-text:#F2F2F2; --done:#7BC67E; --done-line:#2E7D32;
+}
+.look-mono.theme-light{
+  --bg:#F7F7F7; --card:#FFFFFF; --card-up:#F0F0F0; --line:#DFDFDF;
+  --text:#161616; --dim:#666666; --amber:#2B2B2B; --amber-dark:#E9E9E9; --red:#C9252C;
+  --on-amber:#FFFFFF; --pr-text:#2B2B2B; --done:#2E7D32; --done-line:#2E7D32;
+}
 *{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
 button{transition:transform .08s ease, background-color .15s ease, border-color .15s ease, color .15s ease;}
 button:active{transform:scale(.96);}
 html{background:var(--bg);}
-body{margin:0; background:var(--bg); color:var(--text); transition:background-color .2s ease, color .2s ease;
+body{margin:0; background:var(--bg); color:var(--text);
   font-family:system-ui,-apple-system,sans-serif;
   padding-bottom:env(safe-area-inset-bottom);}
 button{cursor:pointer; font-family:inherit; touch-action:manipulation;}
@@ -269,6 +326,18 @@ button:focus-visible{outline:2px solid var(--amber); outline-offset:2px;}
 @keyframes pop{0%{transform:scale(1.22)}100%{transform:scale(1)}}
 .overlay{animation:fadein .15s ease;}
 .modal{animation:rise .18s ease;}
+.still, .still .modal{animation:none;} /* already open: don't replay the entrance on a re-render */
+.seg{display:flex; gap:4px; padding:4px; margin:22px 0 16px; background:var(--card-up); border:1px solid var(--line); border-radius:12px;}
+.seg button{flex:1; padding:10px 0; border:none; border-radius:9px; background:transparent; color:var(--dim); font-size:14px; font-weight:600;}
+.seg button.on{background:var(--amber); color:var(--on-amber);}
+.looks{display:grid; grid-template-columns:repeat(4,1fr); gap:10px 8px;}
+.lookbtn{background:transparent; border:none; padding:0; color:var(--dim); font-size:12px; text-align:center;}
+.lookbtn.on{color:var(--text); font-weight:700;}
+.swatch{display:flex; align-items:center; justify-content:center; height:54px; margin-bottom:5px; border-radius:14px;
+  background:var(--card); border:1px solid var(--line);}
+.swatch i{display:flex; align-items:center; justify-content:center; width:30px; height:30px; border-radius:50%;
+  background:var(--amber); color:var(--on-amber); font-style:normal; font-size:16px; font-weight:700;}
+.lookbtn.on .swatch{outline:2px solid var(--amber); outline-offset:2px;}
 @keyframes fadein{from{opacity:0}}
 @keyframes rise{from{transform:translateY(10px); opacity:0}}
 .rest{position:relative; height:42px; border:1px solid var(--line); border-radius:12px;
@@ -329,7 +398,7 @@ button:focus-visible{outline:2px solid var(--amber); outline-offset:2px;}
 <script>
 "use strict";
 // ---------- constants ----------
-const APP_VERSION = "v35"; // keep in sync with sw.js CACHE version on each deploy
+const APP_VERSION = "v36"; // keep in sync with sw.js CACHE version on each deploy
 const KEY = "gym-tracker-v1";
 const SNAP_KEY = "gym-tracker-snapshots-v1"; // rolling auto-backups, separate from main data
 const MAX_SNAPS = 10;
@@ -488,7 +557,7 @@ function replaceData(next){
   stopRest(false);
   data = next;
   Object.assign(ui, {openId:null, histId:null, exOpts:null, form:null, count:null, pr:null, savedId:null,
-    editMode:false, recover:false, settings:false, backups:false});
+    editMode:false, recover:false, settings:false, design:false, backups:false});
   ui.sIdx = dueSessionIdx();
   persist(); applyTheme();
 }
@@ -779,16 +848,20 @@ function beep(){
   }catch(e){}
 }
 function theme(){ return (data.settings && data.settings.theme) || "auto"; }
-const LOOKS = [["court","Violet"],["steel","Steel red"],["amber","Amber"]];
+const LOOKS = [["court","Violet"],["blue","Blue"],["teal","Teal"],["green","Green"],["amber","Amber"],["steel","Steel red"],["pink","Pink"],["mono","Graphite"]];
 function look(){ const l = data.settings && data.settings.look; return LOOKS.some(x=>x[0]===l) ? l : "court"; }
-function cycleLook(){
+function setLook(l){ setAppearance("look", l); }
+function setTheme(t){ setAppearance("theme", t); }
+function setAppearance(key, val){
   data.settings = data.settings || {};
-  data.settings.look = LOOKS[(LOOKS.findIndex(x=>x[0]===look())+1) % LOOKS.length][0];
+  data.settings[key] = val;
   persist(); applyTheme(); render();
 }
+function isDark(){ return theme()==="dark" || (theme()==="auto" && window.matchMedia("(prefers-color-scheme: dark)").matches); }
+function openDesign(){ ui.settings = false; ui.design = true; render(); }
+function closeDesign(){ ui.design = false; ui.settings = true; render(); }
 function applyTheme(){
-  const t = theme();
-  const dark = t==="dark" || (t==="auto" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+  const dark = isDark();
   const html = document.documentElement, body = document.body;
   for(const el of [html, body]){
     if(!el) continue;
@@ -802,12 +875,6 @@ function applyTheme(){
   if(body) body.style.background = bg;
   const meta = document.querySelector('meta[name="theme-color"]');
   if(meta) meta.setAttribute("content", bg);
-}
-function cycleTheme(){
-  const order = ["auto","dark","light"];
-  data.settings = data.settings || {};
-  data.settings.theme = order[(order.indexOf(theme())+1) % 3];
-  persist(); applyTheme(); render();
 }
 function unit(){ return (data.settings && data.settings.unit) || "kg"; }
 function toggleUnit(){
@@ -1328,8 +1395,10 @@ function paint(html){
   const kept = ui.modalFocus ? [] : [...app.querySelectorAll(".modal input")].map(el =>
     ({id:el.id, v:el.value, f:el===act, a:el.type==="email"?null:el.selectionStart, b:el.type==="email"?null:el.selectionEnd}));
   const oldSheet = app.querySelector(".modal"), sheetTop = oldSheet ? oldSheet.scrollTop : 0;
+  const title = m => m && m.querySelector("h3") ? m.querySelector("h3").textContent : "", was = title(oldSheet);
   app.innerHTML = html;
-  const sheet = app.querySelector(".modal"); if(sheet) sheet.scrollTop = sheetTop;
+  const sheet = app.querySelector(".modal");
+  if(sheet && oldSheet && title(sheet) === was){ sheet.parentElement.classList.add("still"); sheet.scrollTop = sheetTop; }
   if(ui.rest) tickRest();
   for(const k of kept){
     const el = document.getElementById(k.id); if(!el) continue;
@@ -1575,8 +1644,7 @@ function render(){
       <h3>Settings</h3>
       <button class="sheetx" onclick="closeSettings()" aria-label="Close">✕</button>
       ${srow("Units", unit(), "toggleUnit()")}
-      ${srow("Theme", theme()==="auto"?"Auto":theme()==="dark"?"Dark":"Light", "cycleTheme()")}
-      ${srow("Design", LOOKS.find(x=>x[0]===look())[1], "cycleLook()")}
+      ${srowGo("Design", LOOKS.find(x=>x[0]===look())[1], "openDesign()")}
       ${srowGo("Rest timer", restSeconds()+" s", "setRest()")}
       ${srow("Timer sound", soundOn()?"On":"Off", "toggleSound()")}
       ${srowGo("Body weight", bw, "setBW()")}
@@ -1590,6 +1658,19 @@ function render(){
       ${(()=>{ const n = loadSnaps().filter(s=>s.entries>0).length;
         return n ? `<button class="setrow" onclick="openBackups()"><span>Restore from auto-backup</span><span class="setval">${n} ›</span></button>` : ""; })()}
       <div class="verline">Weights Logger · ${APP_VERSION}</div>
+    </div></div>`;
+  }
+
+  if(ui.design){
+    const mode = isDark() ? "theme-dark" : "theme-light";
+    h += `<div class="overlay" onclick="closeDesign()"><div class="modal" onclick="event.stopPropagation()">
+      <h3>Design</h3>
+      <button class="sheetx" onclick="closeDesign()" aria-label="Back to settings">✕</button>
+      <div class="seg">${[["auto","Auto"],["light","Light"],["dark","Dark"]].map(([k,n])=>
+        `<button class="${theme()===k?"on":""}" aria-pressed="${theme()===k}" onclick="setTheme('${k}')">${n}</button>`).join("")}</div>
+      <div class="looks">${LOOKS.map(([k,n])=>
+        `<button class="lookbtn ${look()===k?"on":""}" aria-pressed="${look()===k}" onclick="setLook('${k}')">
+          <span class="swatch look-${k} ${mode}"><i>${look()===k?"✓":""}</i></span>${n}</button>`).join("")}</div>
     </div></div>`;
   }
 
@@ -1652,7 +1733,7 @@ applyTheme();
 checkDataLoss();
 readResetLink();
 if(countEntries(data) > 0 && !(data.settings && data.settings.backupFrom)) persist(); // start the reminder clock for existing users
-window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", ()=>{ if(theme()==="auto") applyTheme(); });
+window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", ()=>{ if(theme()==="auto"){ applyTheme(); render(); } });
 ui.sIdx = dueSessionIdx();
 // Restore an interrupted set, if one was in progress
 if(data.draft && findEx(data.draft.openId)){
