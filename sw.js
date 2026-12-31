@@ -1,4 +1,4 @@
-const CACHE = "gym-log-v33";
+const CACHE = "gym-log-v34";
 const ASSETS = ["./", "./index.html", "./manifest.webmanifest", "./icon-180.png", "./icon-192.png", "./icon-512.png"];
 self.addEventListener("install", e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS)).then(() => self.skipWaiting()));
@@ -11,6 +11,9 @@ self.addEventListener("activate", e => {
 });
 self.addEventListener("fetch", e => {
   if (e.request.method !== "GET") return;
+  // never cache account traffic: only this site's files and the fonts
+  const host = new URL(e.request.url).hostname;
+  if (host !== self.location.hostname && !/^fonts\.(googleapis|gstatic)\.com$/.test(host)) return;
   if (e.request.mode === "navigate" || e.request.destination === "document") {
     e.respondWith(
       fetch(e.request).then(res => {

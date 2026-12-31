@@ -82,6 +82,8 @@
   [x] Export reminder: banner once the last export is 14+ days old and there are newer workouts
       (settings.backupFrom); "Later" hides it for 3 days; hidden during a session and in Edit
   [x] Design setting (settings.look): Violet = Court, Steel red = Steel, Amber = original; each has dark + light
+  [x] Account sync: log in from Settings (Supabase, email + password); one gym_log row per user, rev number
+      detects changes from another device and asks which copy to keep; draft/active session stay on the phone
   [ ] Future: auto-deload, charts, per-exercise rest length setting; iCloud/CloudKit sync (native)
 -->
 <html lang="en">
@@ -325,7 +327,7 @@ button:focus-visible{outline:2px solid var(--amber); outline-offset:2px;}
 <script>
 "use strict";
 // ---------- constants ----------
-const APP_VERSION = "v33"; // keep in sync with sw.js CACHE version on each deploy
+const APP_VERSION = "v34"; // keep in sync with sw.js CACHE version on each deploy
 const KEY = "gym-tracker-v1";
 const SNAP_KEY = "gym-tracker-snapshots-v1"; // rolling auto-backups, separate from main data
 const MAX_SNAPS = 10;
@@ -410,6 +412,7 @@ let bannerTimer = null;
 
 function persist(){
   startBackupClock();
+  queueSync();
   try { localStorage.setItem(KEY, JSON.stringify(data)); storageOk = true; }
   catch(e){ storageOk = false; }
   autoSnapshot();
@@ -424,6 +427,7 @@ function startBackupClock(){
   if(!data.settings.backupFrom) data.settings.backupFrom = Date.now();
 }
 function backupDue(){
+  if(cloud && !cloudDirty()) return false; // everything is already in the account
   const st = data.settings || {};
   if(!st.backupFrom || Date.now() - st.backupFrom < BACKUP_DAYS*DAY_MS) return false;
   if(st.backupSnooze && Date.now() < st.backupSnooze) return false;
@@ -439,6 +443,15 @@ function snoozeBackup(){
 // ---------- automatic on-device backups ----------
 // Keeps a rolling set of dated snapshots in a SEPARATE storage key, so an
 // accidental clear, overwrite, or bad import can be rolled back with one tap.
+// Add another data set (not the current one) to the list as a protected copy
+function stashSnap(d){
+  try {
+    const snaps = loadSnaps();
+    snaps.unshift({date:todayISO(), ts:Date.now(), entries:countEntries(d), data:JSON.stringify(d), keep:true});
+    while(snaps.length > MAX_SNAPS) snaps.pop();
+    localStorage.setItem(SNAP_KEY, JSON.stringify(snaps));
+  } catch(e){}
+}
 function loadSnaps(){
   try { return JSON.parse(localStorage.getItem(SNAP_KEY)) || []; }
   catch(e){ return []; }
@@ -1056,7 +1069,201 @@ document.getElementById("filein").addEventListener("change", e=>{
   r.readAsText(file); e.target.value="";
 });
 
+// ---------- account sync (Supabase) ----------
+// The whole data set lives in one row per user; the phone keeps its own copy, so a failed save loses nothing.
+// The key below is meant to be public: database rules only let a logged-in user reach their own row.
+const SB_URL = "https://bjnhehpuwdeeusolimub.supabase.co";
+const SB_KEY = "sb_publishable_tW5RYvP_XkfBu5e4XSo0vQ_XDtv-tJd";
+const CLOUD_KEY = "gym-cloud-v1"; // login + sync state, separate so it never ends up in an exported backup
+let cloud = null, syncTimer = null, syncing = null, refreshing = null, syncError = false;
+try { cloud = JSON.parse(localStorage.getItem(CLOUD_KEY)) || null; } catch(e){}
+
+function saveCloud(){
+  try { cloud ? localStorage.setItem(CLOUD_KEY, JSON.stringify(cloud)) : localStorage.removeItem(CLOUD_KEY); } catch(e){}
+}
+// What gets synced: everything except the set and session in progress on this phone
+function cloudPayload(){ const {draft, active, ...rest} = data; return rest; }
+function cloudDirty(){ return data.sessions.length > 0 && JSON.stringify(cloudPayload()) !== cloud.synced; }
+
+async function authCall(path, body, token){
+  const res = await fetch(SB_URL+"/auth/v1/"+path, {method:"POST", signal:AbortSignal.timeout(15000),
+    headers:{apikey:SB_KEY, "Content-Type":"application/json", ...(token?{Authorization:"Bearer "+token}:{})},
+    body:JSON.stringify(body||{})});
+  const j = await res.json().catch(()=>({}));
+  if(!res.ok) throw Object.assign(new Error(j.msg || j.error_description || "Request failed"), {status:res.status, code:j.error_code});
+  return j;
+}
+function tokensFrom(j){ return {access:j.access_token, refresh:j.refresh_token, exp:Date.now()+j.expires_in*1000}; }
+function refreshLogin(){
+  // one refresh at a time: each refresh token works only once
+  return refreshing = refreshing || (async()=>{
+    const mine = cloud;
+    try {
+      const j = await authCall("token?grant_type=refresh_token", {refresh_token:mine.refresh});
+      if(cloud === mine){ Object.assign(cloud, tokensFrom(j)); saveCloud(); }
+    } catch(e){
+      if(cloud === mine && e.status >= 400 && e.status < 500 && e.status !== 429){
+        cloud = null; saveCloud();
+        flash("You've been logged out \u2014 log in again to keep syncing");
+      }
+      throw e;
+    } finally { refreshing = null; }
+  })();
+}
+async function dbCall(path, method, body, retried){
+  if(cloud.exp - Date.now() < 60000) await refreshLogin();
+  const res = await fetch(SB_URL+"/rest/v1/"+path, {method, signal:AbortSignal.timeout(15000),
+    headers:{apikey:SB_KEY, Authorization:"Bearer "+cloud.access, "Content-Type":"application/json", Prefer:"return=representation"},
+    body:JSON.stringify(body)});
+  if(res.status === 401 && !retried){ await refreshLogin(); return dbCall(path, method, body, true); }
+  if(res.status === 409) return []; // someone else created the row first
+  if(!res.ok) throw Object.assign(new Error("Sync failed"), {status:res.status});
+  return res.json();
+}
+
+function queueSync(delay){
+  if(!cloud || ui.conflict || !cloudDirty()) return;
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(syncNow, delay ?? 1200);
+}
+function syncNow(){
+  if(!cloud || ui.conflict) return Promise.resolve();
+  if(syncing) return syncing;
+  clearTimeout(syncTimer);
+  return syncing = (async()=>{
+    const mine = cloud, before = syncError;
+    try {
+      await syncOnce(mine);
+      syncError = false;
+    } catch(e){ if(cloud === mine) syncError = true; }
+    syncing = null;
+    if(cloud !== mine) return;
+    if(syncError){ clearTimeout(syncTimer); syncTimer = setTimeout(syncNow, 30000); }
+    else queueSync(); // changes made while saving
+    if(before !== syncError || ui.settings) render();
+  })();
+}
+async function syncOnce(mine){
+  // reads go through POST so no service worker can ever answer them from a cache
+  const row = (await dbCall("rpc/gym_log_load", "POST", {}))[0];
+  if(cloud !== mine) return;
+  if(!row){ mine.rev = 0; if(data.sessions.length) await pushData(mine); return; }
+  if(row.rev !== mine.rev || !data.sessions.length){
+    if(countEntries(data) === 0 || (mine.synced && !cloudDirty())){
+      if(ui.openId || ui.modal) return; // don't swap data under an open set or dialog; next sync picks it up
+      adoptRemote(row);
+    } else if(sameData(row.data, cloudPayload())){
+      mine.rev = row.rev; mine.synced = JSON.stringify(cloudPayload()); saveCloud();
+    } else { ui.conflict = row; render(); }
+    return;
+  }
+  if(cloudDirty()) await pushData(mine);
+}
+async function pushData(mine){
+  const payload = cloudPayload(), text = JSON.stringify(payload), rev = mine.rev + 1;
+  const rows = mine.rev
+    ? await dbCall("gym_log?select=rev&user_id=eq."+mine.uid+"&rev=eq."+mine.rev, "PATCH", {data:payload, rev})
+    : await dbCall("gym_log?select=rev", "POST", {user_id:mine.uid, data:payload, rev});
+  if(cloud !== mine) return;
+  if(!rows.length) throw new Error("Changed on another device"); // the retry reloads and sorts it out
+  mine.rev = rev; mine.synced = text; saveCloud();
+}
+// compare ignoring key order (the database doesn't keep it)
+function sameData(a, b){
+  const norm = v => Array.isArray(v) ? v.map(norm) : v && typeof v === "object"
+    ? Object.fromEntries(Object.keys(v).sort().map(k=>[k, norm(v[k])])) : v;
+  return JSON.stringify(norm(a)) === JSON.stringify(norm(b));
+}
+function adoptRemote(row){
+  const active = data.active;
+  replaceData(row.data);
+  if(active){ data.active = active; persist(); sessInt = setInterval(tickSession, 1000); }
+  cloud.rev = row.rev; cloud.synced = JSON.stringify(cloudPayload()); saveCloud();
+  clearTimeout(syncTimer);
+  render();
+}
+function resolveConflict(keep){
+  const row = ui.conflict; ui.conflict = null;
+  if(keep === "account"){ adoptRemote(row); flash("Using the workouts from your account"); return; }
+  if(keep === "phone"){
+    stashSnap(row.data); // the copy being replaced stays restorable
+    cloud.rev = row.rev; cloud.synced = null; saveCloud();
+    syncNow();
+  }
+  render();
+}
+
+function openLogin(){ ui.settings = false; ui.login = {}; render(); const f = document.getElementById("login-email"); if(f) f.focus(); }
+function closeLogin(){ ui.login = null; render(); }
+async function submitLogin(ev){
+  ev.preventDefault();
+  if(ui.login.busy) return;
+  const email = document.getElementById("login-email").value.trim(), password = document.getElementById("login-pass").value;
+  if(!email || !password){ ui.login.err = "Enter your email and password."; render(); return; }
+  const form = ui.login; form.busy = true; form.err = null; render();
+  try {
+    const j = await authCall("token?grant_type=password", {email, password});
+    if(ui.login !== form) return; // closed while waiting
+    cloud = {...tokensFrom(j), uid:j.user.id, email:j.user.email, rev:0, synced:null};
+    saveCloud(); ui.login = null; syncError = false;
+    flash("Logged in");
+    await syncNow();
+  } catch(e){
+    form.busy = false;
+    form.err = e.status === 400 ? "That email or password isn't right." : e.status === 429 ? "Too many tries \u2014 wait a minute and try again."
+      : "Couldn't reach the server. Check your connection and try again.";
+    render();
+  }
+}
+function logOut(){
+  askConfirm("Log out?", "Your workouts stay on this phone, but new ones won't be saved to your account until you log in again.", ()=>{
+    const token = cloud.access;
+    clearTimeout(syncTimer); cloud = null; syncError = false; ui.conflict = null; saveCloud();
+    authCall("logout?scope=local", {}, token).catch(()=>{});
+    flash("Logged out");
+  });
+}
+function syncLabel(){ return syncError ? "Not saved" : syncing || cloudDirty() ? "Saving\u2026" : "Saved"; }
+function accountOverlays(){
+  if(ui.login){
+    const l = ui.login;
+    return `<div class="overlay"><div class="modal"><h3>Log in</h3>
+      <button class="sheetx" onclick="closeLogin()" aria-label="Close">✕</button>
+      <form onsubmit="submitLogin(event)">
+        <p>Saves your workouts to your account.</p>
+        <input id="login-email" type="email" autocomplete="username" autocapitalize="none" placeholder="Email" aria-label="Email">
+        <input id="login-pass" type="password" autocomplete="current-password" placeholder="Password" aria-label="Password">
+        ${l.err?`<p role="alert" style="color:var(--red)">${esc(l.err)}</p>`:""}
+        <div class="row"><button class="save" type="submit" ${l.busy?"disabled":""}>${l.busy?"Logging in\u2026":"Log in"}</button></div>
+      </form></div></div>`;
+  }
+  if(ui.conflict){
+    const n = countEntries(data), m = countEntries(ui.conflict.data);
+    return `<div class="overlay"><div class="modal"><h3>Which workouts do you want to keep?</h3>
+      <p>This phone and your account have different data. The one you don't pick is kept under Settings \u2192 Restore from auto-backup.</p>
+      <button class="save" style="width:100%;margin-bottom:8px" onclick="resolveConflict('account')">Account \u00b7 ${m} entries</button>
+      <button class="save" style="width:100%;margin-bottom:8px" onclick="resolveConflict('phone')">This phone \u00b7 ${n} entries</button>
+      <button class="cancel" style="width:100%" onclick="resolveConflict()">Decide later</button></div></div>`;
+  }
+  return "";
+}
+
 // ---------- render ----------
+// a timed re-render mustn't wipe what's being typed or jump an open sheet to the top
+function paint(html){
+  const app = document.getElementById("app"), act = document.activeElement;
+  const kept = ui.modalFocus ? [] : [...app.querySelectorAll(".modal input")].map(el =>
+    ({id:el.id, v:el.value, f:el===act, a:el.type==="email"?null:el.selectionStart, b:el.type==="email"?null:el.selectionEnd}));
+  const oldSheet = app.querySelector(".modal"), sheetTop = oldSheet ? oldSheet.scrollTop : 0;
+  app.innerHTML = html;
+  const sheet = app.querySelector(".modal"); if(sheet) sheet.scrollTop = sheetTop;
+  if(ui.rest) tickRest();
+  for(const k of kept){
+    const el = document.getElementById(k.id); if(!el) continue;
+    el.value = k.v;
+    if(k.f){ el.focus(); if(k.a !== null) el.setSelectionRange(k.a, k.b); }
+  }
+}
 function render(){
   syncDraft();
   if(ui.recover){
@@ -1086,8 +1293,11 @@ function render(){
         <div class="tdesc">${t.desc}</div>
       </div>`;
     }
-    p += `<div class="foot">No account. No setup forms. Your data stays on this phone.</div>`;
-    document.getElementById("app").innerHTML = p;
+    p += cloud ? `<div class="foot">Logged in as ${esc(cloud.email)}</div>`
+      : `<div class="foot">No account needed \u2014 your data stays on this phone.</div>
+         <button class="addbtn" onclick="openLogin()">Already have an account? Log in</button>`;
+    if(ui.banner) p = `<div class="banner">${esc(ui.banner)}</div>` + p;
+    paint(p + accountOverlays());
     return;
   }
   if(ui.sIdx >= data.sessions.length) ui.sIdx = 0;
@@ -1103,6 +1313,7 @@ function render(){
 
   if(!storageOk) h += `<div class="banner warn">Saving is unavailable — use Export to keep a backup.</div>`;
   if(ui.banner) h += `<div class="banner">${esc(ui.banner)}</div>`;
+  if(cloud && syncError) h += `<div class="banner warn">Not saved to your account yet. Your workouts are safe on this phone and it will keep trying.</div>`;
 
   if(!ui.editMode && !data.active && backupDue()){
     const days = Math.floor((Date.now() - data.settings.backupFrom)/DAY_MS);
@@ -1296,6 +1507,10 @@ function render(){
       ${srowGo("Rest timer", restSeconds()+" s", "setRest()")}
       ${srow("Timer sound", soundOn()?"On":"Off", "toggleSound()")}
       ${srowGo("Body weight", bw, "setBW()")}
+      <div class="setgrp">Account</div>
+      ${cloud
+        ? `<button class="setrow" onclick="syncNow();render()"><span style="overflow:hidden;text-overflow:ellipsis">${esc(cloud.email)}</span><span class="setval">${syncLabel()}</span></button>` + srowGo("Log out", "", "closeSettings();logOut()")
+        : srowGo("Save to your account", "Log in", "openLogin()")}
       <div class="setgrp">Data &amp; backup</div>
       <button class="setrow" onclick="closeSettings();exportJSON()"><span>Export backup file</span><span class="setval">Save ›</span></button>
       <button class="setrow" onclick="closeSettings();document.getElementById('filein').click()"><span>Import backup file</span><span class="setval">Load ›</span></button>
@@ -1353,16 +1568,7 @@ function render(){
       </div></div></div>`;
   }
 
-  // a timed re-render mustn't wipe what's being typed or jump an open sheet to the top
-  const app = document.getElementById("app");
-  const typing = !ui.modalFocus && document.getElementById("modal-in");
-  const kept = typing && {v:typing.value, a:typing.selectionStart, b:typing.selectionEnd, f:document.activeElement===typing};
-  const oldSheet = app.querySelector(".modal"), sheetTop = oldSheet ? oldSheet.scrollTop : 0;
-  app.innerHTML = h;
-  const sheet = app.querySelector(".modal"); if(sheet) sheet.scrollTop = sheetTop;
-  if(ui.rest) tickRest();
-  const field = document.getElementById("modal-in");
-  if(kept && field){ field.value = kept.v; if(kept.f){ field.focus(); field.setSelectionRange(kept.a, kept.b); } }
+  paint(h + accountOverlays());
   if(ui.modalFocus){
     const mi = document.getElementById("modal-in");
     if(mi){ mi.focus(); mi.select(); }
@@ -1387,6 +1593,9 @@ if(data.draft && findEx(data.draft.openId)){
 }
 render();
 if(data.active){ sessInt = setInterval(tickSession, 1000); }
+syncNow();
+document.addEventListener("visibilitychange", ()=>{ if(document.visibilityState==="visible") syncNow(); else if(cloud && !ui.conflict && cloudDirty()) syncNow(); });
+window.addEventListener("online", syncNow);
 // Offline support: registers only when sw.js is hosted alongside this file; harmless otherwise
 if("serviceWorker" in navigator){
   navigator.serviceWorker.register("sw.js").catch(()=>{});
