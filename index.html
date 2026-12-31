@@ -79,6 +79,8 @@
       once (ui.endPrompt), mirroring the start nudge; resets each session
   [x] Version label: APP_VERSION constant shown at the bottom of Settings ("Weights Logger · vNN");
       bump it together with the sw.js CACHE version on every deploy
+  [x] Export reminder: banner once the last export is 14+ days old and there are newer workouts
+      (settings.backupFrom); "Later" hides it for 3 days; hidden during a session and in Edit
   [ ] Future: auto-deload, charts, per-exercise rest length setting; iCloud/CloudKit sync (native)
 -->
 <html lang="en">
@@ -298,10 +300,13 @@ button:focus-visible{outline:2px solid var(--amber); outline-offset:2px;}
 <script>
 "use strict";
 // ---------- constants ----------
-const APP_VERSION = "v31"; // keep in sync with sw.js CACHE version on each deploy
+const APP_VERSION = "v32"; // keep in sync with sw.js CACHE version on each deploy
 const KEY = "gym-tracker-v1";
 const SNAP_KEY = "gym-tracker-snapshots-v1"; // rolling auto-backups, separate from main data
 const MAX_SNAPS = 10;
+const DAY_MS = 86400000;
+const BACKUP_DAYS = 14;  // remind when the last export is at least this old
+const BACKUP_SNOOZE = 3; // days "Later" hides the reminder
 const WEIGHT_STEP = 2.5;
 const LADDER = [8, 10, 12];
 
@@ -379,9 +384,31 @@ let ui = { sIdx:0, editMode:false, openId:null, histId:null, form:null, savedId:
 let bannerTimer = null;
 
 function persist(){
+  startBackupClock();
   try { localStorage.setItem(KEY, JSON.stringify(data)); storageOk = true; }
   catch(e){ storageOk = false; }
   autoSnapshot();
+}
+
+// ---------- export reminder ----------
+// On-device snapshots die with the phone, so nudge for an exported file.
+// The clock starts at the first saved workout (or first launch of this version) until an export resets it.
+function startBackupClock(){
+  if(countEntries(data) === 0) return;
+  data.settings = data.settings || {};
+  if(!data.settings.backupFrom) data.settings.backupFrom = Date.now();
+}
+function backupDue(){
+  const st = data.settings || {};
+  if(!st.backupFrom || Date.now() - st.backupFrom < BACKUP_DAYS*DAY_MS) return false;
+  if(st.backupSnooze && Date.now() < st.backupSnooze) return false;
+  // nothing logged since the last export: nothing new to lose
+  const from = isoOf(new Date(st.backupFrom));
+  return Object.values(data.logs).some(l => l.some(e => e.date >= from));
+}
+function snoozeBackup(){
+  data.settings.backupSnooze = Date.now() + BACKUP_SNOOZE*DAY_MS;
+  persist(); render();
 }
 
 // ---------- automatic on-device backups ----------
@@ -450,8 +477,8 @@ function flash(msg){
 
 // ---------- helpers ----------
 const round1 = n => Math.round(n*10)/10;
-function todayISO(){
-  const d = new Date();
+function todayISO(){ return isoOf(new Date()); }
+function isoOf(d){
   return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
 }
 const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -942,6 +969,11 @@ function syncDraft(){
 
 // ---------- export / import ----------
 function exportJSON(){
+  // stamp before building the file so the export date travels with the backup
+  data.settings = data.settings || {};
+  data.settings.backupFrom = Date.now();
+  delete data.settings.backupSnooze;
+  persist();
   const blob = new Blob([JSON.stringify(data,null,2)],{type:"application/json"});
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
@@ -1019,6 +1051,15 @@ function render(){
 
   if(!storageOk) h += `<div class="banner warn">Saving is unavailable — use Export to keep a backup.</div>`;
   if(ui.banner) h += `<div class="banner">${esc(ui.banner)}</div>`;
+
+  if(!ui.editMode && !data.active && backupDue()){
+    const days = Math.floor((Date.now() - data.settings.backupFrom)/DAY_MS);
+    h += `<div class="banner">No backup saved for ${days} days. Export one so your workouts survive a lost phone.
+      <div class="row" style="display:flex;gap:10px;margin-top:10px">
+        <button class="cancel" onclick="snoozeBackup()">Later</button>
+        <button class="save" onclick="exportJSON()">Export now</button>
+      </div></div>`;
+  }
 
   const due = dueSessionIdx();
   h += `<div class="tabs">` + data.sessions.map((x,i)=>{
@@ -1268,6 +1309,7 @@ function render(){
 }
 applyTheme();
 checkDataLoss();
+if(countEntries(data) > 0 && !(data.settings && data.settings.backupFrom)) persist(); // start the reminder clock for existing users
 window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", ()=>{ if(theme()==="auto") applyTheme(); });
 ui.sIdx = dueSessionIdx();
 // Restore an interrupted set, if one was in progress
