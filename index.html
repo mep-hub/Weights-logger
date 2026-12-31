@@ -84,6 +84,8 @@
   [x] Design setting (settings.look): Violet = Court, Steel red = Steel, Amber = original; each has dark + light
   [x] Account sync: log in from Settings (Supabase, email + password); one gym_log row per user, rev number
       detects changes from another device and asks which copy to keep; draft/active session stay on the phone
+  [x] Forgotten password: emailed Supabase link returns here with #access_token&type=recovery → set new password.
+      Needs Site URL set to this page in Supabase → Authentication → URL Configuration
   [ ] Future: auto-deload, charts, per-exercise rest length setting; iCloud/CloudKit sync (native)
 -->
 <html lang="en">
@@ -327,7 +329,7 @@ button:focus-visible{outline:2px solid var(--amber); outline-offset:2px;}
 <script>
 "use strict";
 // ---------- constants ----------
-const APP_VERSION = "v34"; // keep in sync with sw.js CACHE version on each deploy
+const APP_VERSION = "v35"; // keep in sync with sw.js CACHE version on each deploy
 const KEY = "gym-tracker-v1";
 const SNAP_KEY = "gym-tracker-snapshots-v1"; // rolling auto-backups, separate from main data
 const MAX_SNAPS = 10;
@@ -1085,8 +1087,8 @@ function saveCloud(){
 function cloudPayload(){ const {draft, active, ...rest} = data; return rest; }
 function cloudDirty(){ return data.sessions.length > 0 && JSON.stringify(cloudPayload()) !== cloud.synced; }
 
-async function authCall(path, body, token){
-  const res = await fetch(SB_URL+"/auth/v1/"+path, {method:"POST", signal:AbortSignal.timeout(15000),
+async function authCall(path, body, token, method){
+  const res = await fetch(SB_URL+"/auth/v1/"+path, {method:method||"POST", signal:AbortSignal.timeout(15000),
     headers:{apikey:SB_KEY, "Content-Type":"application/json", ...(token?{Authorization:"Bearer "+token}:{})},
     body:JSON.stringify(body||{})});
   const j = await res.json().catch(()=>({}));
@@ -1215,6 +1217,60 @@ async function submitLogin(ev){
     render();
   }
 }
+// ---------- forgotten password ----------
+// The emailed link opens this page in the browser (not the home-screen app) with a one-time login in the address.
+function forgotPassword(){
+  const email = document.getElementById("login-email").value.trim();
+  ui.login = {mode:"forgot"}; render();
+  const f = document.getElementById("login-email"); f.value = email; f.focus();
+}
+async function submitForgot(ev){
+  ev.preventDefault();
+  const form = ui.login; if(form.busy) return;
+  const email = document.getElementById("login-email").value.trim();
+  if(!email){ form.err = "Enter your email."; render(); return; }
+  form.busy = true; form.err = null; render();
+  try {
+    await authCall("recover?redirect_to="+encodeURIComponent(location.origin+location.pathname), {email});
+    form.sent = email;
+  } catch(e){
+    form.err = e.status === 429 ? "Too many emails requested \u2014 wait an hour and try again."
+      : e.status ? "The email couldn't be sent. Check the address and try again."
+      : "Couldn't reach the server. Check your connection and try again.";
+  }
+  form.busy = false;
+  if(ui.login === form) render();
+}
+// Called once at launch: picks the one-time login out of the address and removes it from view and history
+function readResetLink(){
+  const q = new URLSearchParams(location.hash.slice(1));
+  const token = q.get("type") === "recovery" && q.get("access_token");
+  if(!token && !q.get("error_code")) return;
+  history.replaceState(null, "", location.pathname + location.search);
+  ui.login = token ? {mode:"reset", token} : {mode:"forgot", err:"That link has expired or was already used. Request a new one."};
+}
+async function submitReset(ev){
+  ev.preventDefault();
+  const form = ui.login; if(form.busy) return;
+  const pw = document.getElementById("login-new").value;
+  if(pw.length < 8){ form.err = "Use at least 8 characters."; render(); return; }
+  if(pw !== document.getElementById("login-again").value){ form.err = "The two passwords don't match."; render(); return; }
+  form.busy = true; form.err = null; render();
+  try {
+    await authCall("user", {password:pw}, form.token, "PUT");
+    // sign out everywhere, so anyone using the old password loses access
+    await authCall("logout?scope=global", {}, form.token).catch(()=>{});
+    form.token = null; form.mode = "resetdone";
+  } catch(e){
+    form.err = e.code === "same_password" ? "That's already your password. Choose a different one, or close this and log in."
+      : e.code === "weak_password" ? "That password is too easy to guess. Try a longer one."
+      : e.status === 401 || e.status === 403 ? "This link has expired. Close this and request a new one."
+      : e.status ? "The password couldn't be changed. Try again."
+      : "Couldn't reach the server. Check your connection and try again.";
+  }
+  form.busy = false;
+  if(ui.login === form) render();
+}
 function logOut(){
   askConfirm("Log out?", "Your workouts stay on this phone, but new ones won't be saved to your account until you log in again.", ()=>{
     const token = cloud.access;
@@ -1227,6 +1283,22 @@ function syncLabel(){ return syncError ? "Not saved" : syncing || cloudDirty() ?
 function accountOverlays(){
   if(ui.login){
     const l = ui.login;
+    const sheet = (title, body) => `<div class="overlay"><div class="modal"><h3>${title}</h3>
+      <button class="sheetx" onclick="closeLogin()" aria-label="Close">✕</button>${body}</div></div>`;
+    const err = l.err ? `<p role="alert" style="color:var(--red)">${esc(l.err)}</p>` : "";
+    const go = (label, busy) => `<div class="row"><button class="save" type="submit" ${l.busy?"disabled":""}>${l.busy?busy:label}</button></div>`;
+    if(l.mode === "forgot") return l.sent
+      ? sheet("Check your email", `<p>If ${esc(l.sent)} has an account, a reset link is on its way. It can take a few minutes, so check your junk folder too. The link opens in your browser: set a new password there, then come back here and log in.</p>
+          <div class="row"><button class="save" onclick="openLogin()">Back to log in</button></div>`)
+      : sheet("Forgot password", `<form onsubmit="submitForgot(event)"><p>We'll email you a link to set a new one.</p>
+          <input id="login-email" type="email" autocomplete="username" autocapitalize="none" placeholder="Email" aria-label="Email">
+          ${err}${go("Send reset link", "Sending\u2026")}</form>`);
+    if(l.mode === "reset") return sheet("Set a new password", `<form onsubmit="submitReset(event)"><p>At least 8 characters.</p>
+          <input id="login-new" type="password" autocomplete="new-password" placeholder="New password" aria-label="New password">
+          <input id="login-again" type="password" autocomplete="new-password" placeholder="New password again" aria-label="New password again">
+          ${err}${go("Save password", "Saving\u2026")}</form>`);
+    if(l.mode === "resetdone") return sheet("Password changed", `<p>Open Weights Logger from your home screen and log in with your new password. You may be asked to log in again on your other devices.</p>
+          <div class="row"><button class="save" onclick="closeLogin()">Done</button></div>`);
     return `<div class="overlay"><div class="modal"><h3>Log in</h3>
       <button class="sheetx" onclick="closeLogin()" aria-label="Close">✕</button>
       <form onsubmit="submitLogin(event)">
@@ -1235,6 +1307,7 @@ function accountOverlays(){
         <input id="login-pass" type="password" autocomplete="current-password" placeholder="Password" aria-label="Password">
         ${l.err?`<p role="alert" style="color:var(--red)">${esc(l.err)}</p>`:""}
         <div class="row"><button class="save" type="submit" ${l.busy?"disabled":""}>${l.busy?"Logging in\u2026":"Log in"}</button></div>
+        <button type="button" class="adjtoggle" style="border:none;margin-top:6px" onclick="forgotPassword()">Forgot password?</button>
       </form></div></div>`;
   }
   if(ui.conflict){
@@ -1266,7 +1339,7 @@ function paint(html){
 }
 function render(){
   syncDraft();
-  if(ui.recover){
+  if(ui.recover && !ui.login){
     const snaps = loadSnaps(), topIdx = snaps.findIndex(s=>s.entries>0);
     if(topIdx >= 0){
       const top = snaps[topIdx];
@@ -1577,6 +1650,7 @@ function render(){
 }
 applyTheme();
 checkDataLoss();
+readResetLink();
 if(countEntries(data) > 0 && !(data.settings && data.settings.backupFrom)) persist(); // start the reminder clock for existing users
 window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", ()=>{ if(theme()==="auto") applyTheme(); });
 ui.sIdx = dueSessionIdx();
