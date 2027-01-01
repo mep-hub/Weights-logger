@@ -94,6 +94,8 @@
       slide/arrow-key readout, 3 months / 1 year / All when there is enough history
   [x] Reps per set: a box per set in the log panel, +/- to correct one; uneven entries carry setReps [11,10,10,10] and
       reps = the lowest, even ones are stored as before. Set in progress is saved on every change (12h limit on restore)
+  [x] Edit a saved entry (tap it in the history, or Edit on a done-today card): date, weight, sets and reps per set.
+      Works on a copy in ui.edit until saved; a changed date moves the entry; the history list keeps its scroll position
   [ ] Future: auto-deload, per-exercise rest length setting; iCloud/CloudKit sync (native)
 -->
 <html lang="en">
@@ -253,7 +255,9 @@ button:focus-visible{outline:2px solid var(--amber); outline-offset:2px;}
 .logbtn{background:var(--amber); color:var(--on-amber); border:none; border-radius:12px;
   padding:14px 18px; font-size:15px; font-weight:700;}
 .logbtn.quiet{background:transparent; color:var(--amber); border:1px solid var(--line);}
-.logbtn.again{background:transparent; color:var(--dim); border:1px solid var(--line); font-weight:600;}
+.twobtn{display:flex; flex-direction:column; flex-shrink:0; margin:-9px 0; border:1px solid var(--line); border-radius:12px;} /* finished today; reaches into the padding so the card is no taller */
+.twobtn button{min-height:44px; padding:0 18px; border:none; background:transparent; color:var(--dim); font-size:15px; font-weight:600;}
+.twobtn button + button{border-top:1px solid var(--line);}
 .card.isdone{border-color:var(--done-line);}
 .donetag{font-size:13px; font-weight:700; color:var(--done); white-space:nowrap;}
 .delbtn{background:transparent; border:1px solid var(--red); color:var(--red);
@@ -279,7 +283,15 @@ button:focus-visible{outline:2px solid var(--amber); outline-offset:2px;}
 .counter .of{font-size:14px; color:var(--dim); margin-top:2px;}
 .counter .setlbl{font-size:12px; letter-spacing:.03em; text-transform:uppercase; color:var(--dim); margin-bottom:6px;}
 .counter .donemsg{font-size:18px; font-weight:700; color:var(--done); padding:14px 0;}
-.sets{display:flex; flex-wrap:wrap; gap:6px;}
+.step .pm:disabled{opacity:.35;}
+.step .day{display:block; font-size:17px; line-height:1.25;}
+.step .day small{display:block; font-size:12px;}
+.editrows{display:flex; flex-direction:column; gap:10px; margin:10px -4px 12px; padding:2px 4px; min-height:0; overflow-y:auto;}
+.editrows > *{flex-shrink:0;}
+.editrows .step{gap:8px;}
+.overlay.snug{padding:16px;}
+.overlay.snug .modal{display:flex; flex-direction:column; overflow:hidden;} /* only the rows scroll, so Save is always in reach */
+.sets{display:flex; flex-wrap:wrap; gap:6px; width:100%;}
 .setbox{flex:1 1 46px; min-height:50px; padding:4px 0; border-radius:10px; border:1px solid var(--line); background:transparent;
   color:var(--dim); font-family:var(--font); font-weight:var(--numw); font-size:18px; line-height:1.25; text-align:center;}
 .setbox span{display:block; font-family:system-ui,-apple-system,sans-serif; font-size:12px; font-weight:400; color:var(--dim);}
@@ -310,8 +322,14 @@ button:focus-visible{outline:2px solid var(--amber); outline-offset:2px;}
 .prog .seg button{min-height:44px; padding:0; font-size:13px;}
 .histhead{margin-top:12px; padding-top:10px; border-top:1px solid var(--line);
   font-size:12px; letter-spacing:.1em; text-transform:uppercase; color:var(--dim);}
-.hist{max-height:242px; overflow-y:auto; -webkit-overflow-scrolling:touch; margin-top:2px;}
-.hrow{display:flex; align-items:center; justify-content:space-between; gap:8px;}
+.hist{max-height:242px; overflow-y:auto; -webkit-overflow-scrolling:touch; margin:2px -12px 0; padding:0 12px;}
+.hrow{display:flex; align-items:center; gap:8px; border-radius:10px; margin:0 -12px; padding:0 12px;}
+.hrow.just{animation:justsaved 1.8s ease-out;}
+@keyframes justsaved{0%,45%{background:var(--amber-dark);}100%{background:transparent;}}
+.hedit{flex:1; min-width:0; min-height:44px; padding:0; display:flex; align-items:center; gap:8px;
+  border:none; background:none; color:var(--text); text-align:left;}
+.hedit .num{margin:0 auto;}
+.pen{display:flex; flex-shrink:0; color:var(--dim);}
 .hrow .date{width:90px;}
 .hx{background:none; border:none; color:var(--dim); font-size:18px; width:44px; height:44px; margin-right:-12px; padding:0;}
 .addbtn{width:100%; padding:14px 0; border-radius:14px; border:1px dashed var(--line);
@@ -352,6 +370,8 @@ button:focus-visible{outline:2px solid var(--amber); outline-offset:2px;}
 .modal p{margin:0 0 12px; font-size:13px; color:var(--dim); line-height:1.5;}
 .modal input{width:100%; background:var(--bg); color:var(--text); border:1px solid var(--line);
   border-radius:10px; padding:12px; font-size:16px; margin-bottom:14px;}
+.modal input[type=date]{-webkit-appearance:none; appearance:none; min-height:46px; font-family:inherit;}
+.modal input::-webkit-date-and-time-value{text-align:left;}
 .modal .row{display:flex; gap:10px;}
 .counter{transition:transform .08s ease;}
 .counter:active{transform:scale(.985);}
@@ -421,6 +441,7 @@ button:focus-visible{outline:2px solid var(--amber); outline-offset:2px;}
 .stepup{width:100%; padding:12px 0; min-height:44px; border-radius:12px; border:1px solid var(--amber);
   background:transparent; color:var(--amber); font-size:14px; font-weight:600;}
 .stepup.ready{background:var(--amber); color:var(--on-amber);}
+.isdone .crow + .prog, .isdone .crow + .pr{margin-top:18px;} /* clears the Edit / Again buttons */
 .pr{margin-top:12px; border:1px solid var(--amber); background:var(--amber-dark); color:var(--pr-text);
   border-radius:12px; padding:12px; text-align:center; font-weight:700; font-size:15px;
   animation:prpulse .55s ease 2;}
@@ -435,7 +456,7 @@ button:focus-visible{outline:2px solid var(--amber); outline-offset:2px;}
 <script>
 "use strict";
 // ---------- constants ----------
-const APP_VERSION = "v39"; // keep in sync with sw.js CACHE version on each deploy
+const APP_VERSION = "v40"; // keep in sync with sw.js CACHE version on each deploy
 const KEY = "gym-tracker-v1";
 const SNAP_KEY = "gym-tracker-snapshots-v1"; // rolling auto-backups, separate from main data
 const MAX_SNAPS = 10;
@@ -595,7 +616,7 @@ function replaceData(next){
   stopRest(false);
   data = next;
   Object.assign(ui, {openId:null, histId:null, exOpts:null, form:null, count:null, pr:null, savedId:null,
-    editMode:false, recover:false, settings:false, design:false, backups:false});
+    edit:null, editMode:false, recover:false, settings:false, design:false, backups:false});
   ui.sIdx = dueSessionIdx();
   persist(); applyTheme();
 }
@@ -722,6 +743,28 @@ function numHTML(e,size,color,labels){
   const r = evenSets(e) ? e.reps+u("reps")+x+e.sets+u("sets") : `<span class="list${e.sets>5?" long":""}">${e.setReps.join(", ")}</span>`+u("reps");
   return `<span class="num" style="font-size:${size}px;${color?`color:${color};`:""}">${e.weight===0?"BW":e.weight+u(unit())}${x}${r}</span>`;
 }
+
+// One "− value +" row. names = what the two buttons say to a screen reader, end = nothing higher to go to
+function stepHTML(label, value, less, more, type, names, end){
+  const [down, up] = names || ["Decrease "+label, "Increase "+label];
+  return `<div class="step">
+    <span class="lbl">${label}</span>
+    <button class="pm" onclick="${less}" aria-label="${down}">−</button>
+    <span class="val" onclick="${type}" title="Tap to type">${value}</span>
+    <button class="pm" onclick="${more}" aria-label="${up}" ${end?"disabled":""}>+</button>
+  </div>`;
+}
+// A box for each set, then the row for the picked one. fn names the functions to call: pick(i), put(i, reps), type(i).
+// Shared by the log panel and the edit sheet, so both work the same way
+function setsHTML(list, done, at, fn){
+  const n = list[at], name = "set "+(at+1);
+  return `<div class="sets" role="group" aria-label="Reps in each set">${list.map((r,i) => `
+    <button class="setbox ${i<done?"done":""} ${i===at?"on":""}" onclick="${fn.pick}(${i})" aria-pressed="${i===at}"
+      aria-label="Set ${i+1}, ${r} reps, ${i<done?"done":"to do"}"><span>Set ${i+1}</span>${r}</button>`).join("")}</div>${
+    at === null ? "" : stepHTML("Set "+(at+1), n+"<small> reps</small>", `${fn.put}(${at},${Math.max(1,n-1)})`, `${fn.put}(${at},${n+1})`,
+      `${fn.type}(${at})`, ["One rep fewer in "+name, "One rep more in "+name])}`;
+}
+const PENCIL = `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l1.2-4.6L16.3 4.3a2.3 2.3 0 0 1 3.4 3.4L8.6 18.8z"/></svg>`;
 
 // ---------- in-app dialogs (replace prompt/confirm/alert) ----------
 let modalCb = null;
@@ -1166,6 +1209,45 @@ function progKey(ev){
   ev.preventDefault(); progPick(svg, Math.max(0, Math.min(n, to)));
 }
 
+// ---------- edit a saved entry ----------
+// Works on a copy in ui.edit, so nothing changes until Save, and an exercise in progress is left alone
+function openEdit(exId, i){
+  const was = data.logs[exId][i];
+  ui.edit = {exId, was, date:was.date, weight:was.weight, list:repsOf(was).map(n => n > 0 ? n : 1), at:0};
+  render();
+}
+function closeEdit(){ ui.edit = null; render(); }
+function setEdit(change){ Object.assign(ui.edit, change); render(); }
+function pickEdit(i){ setEdit({at:i}); }
+function editReps(i, n){ setEdit({list: ui.edit.list.map((r,k) => k === i ? n : r)}); }
+function editSets(n){
+  const {list, at} = ui.edit; n = Math.max(1, Math.min(MAX_SETS, n));
+  setEdit({list: Array.from({length:n}, (_,i) => list[Math.min(i, list.length-1)]), at: n > list.length ? n-1 : Math.min(at, n-1)});
+}
+function editDay(n){
+  const d = new Date(ui.edit.date+"T12:00:00"); d.setDate(d.getDate()+n); setEdit({date:isoOf(d)});
+}
+function typeEdit(what, i){
+  const ed = ui.edit, ask = (title, now, use, keys) => askPrompt(title, now, v => { if(ui.edit === ed) use(v); }, keys);
+  if(what === "date") ask("Date of this workout", ed.date, v => { if(v >= "2000") setEdit({date: v > todayISO() ? todayISO() : v}); }, "date");
+  if(what === "weight") ask("Enter "+unit(), ed.weight, v => { const n = parseNum(v); if(n >= 0) setEdit({weight:round1(n)}); }, "decimal");
+  if(what === "sets") ask("Enter sets", ed.list.length, v => { const n = Math.round(parseNum(v)); if(n >= 1) editSets(n); }, "numeric");
+  if(what === "reps") ask("Reps in set "+(i+1), ed.list[i], v => { const n = Math.round(parseNum(v)); if(n >= 1) editReps(i, n); }, "numeric");
+}
+function typeEditReps(i){ typeEdit("reps", i); }
+function saveEdit(){
+  const ed = ui.edit, log = ed ? data.logs[ed.exId] : [], i = ed ? log.indexOf(ed.was) : -1;
+  ui.edit = null;
+  if(i < 0){ render(); return; }
+  const {setReps, ...kept} = ed.was, entry = {...kept, date:ed.date, ...level(ed.weight, ed.list)};
+  log.splice(i, 1);
+  // the same day keeps its place; a new day goes where it belongs, as the log is always newest first
+  const k = ed.date === ed.was.date ? i : log.findIndex(e => e.date <= ed.date), to = k < 0 ? log.length : k;
+  log.splice(to, 0, entry);
+  persist();
+  ui.edited = entry; render(); ui.edited = null; // marks the row once
+  if(to !== i) bringIntoView(document.querySelector(".hrow.just"), "nearest");
+}
 function toggleHist(exId){
   if(ui.editMode) return;
   ui.histId = ui.histId===exId ? null : exId; render();
@@ -1390,7 +1472,7 @@ async function syncOnce(mine){
   if(!row){ mine.rev = 0; if(data.sessions.length) await pushData(mine); return; }
   if(row.rev !== mine.rev || !data.sessions.length){
     if(countEntries(data) === 0 || (mine.synced && !cloudDirty())){
-      if(ui.openId || ui.modal) return; // don't swap data under an open set or dialog; next sync picks it up
+      if(ui.openId || ui.modal || ui.edit) return; // don't swap data under an open set or dialog; next sync picks it up
       adoptRemote(row);
     } else if(sameData(row.data, cloudPayload())){
       mine.rev = row.rev; mine.synced = JSON.stringify(cloudPayload()); saveCloud();
@@ -1567,7 +1649,12 @@ function paint(html){
     ({id:el.id, v:el.value, f:el===act, a:el.type==="email"?null:el.selectionStart, b:el.type==="email"?null:el.selectionEnd}));
   const oldSheet = app.querySelector(".modal"), sheetTop = oldSheet ? oldSheet.scrollTop : 0;
   const title = m => m && m.querySelector("h3") ? m.querySelector("h3").textContent : "", was = title(oldSheet);
+  const lists = [".hist", ".editrows"].map(q => ({q, el:app.querySelector(q)})).filter(l => l.el).map(l => ({...l, top:l.el.scrollTop}));
   app.innerHTML = html;
+  for(const l of lists){ // stay where you were, unless it now shows another exercise
+    const el = app.querySelector(l.q);
+    if(el && el.dataset.ex === l.el.dataset.ex) el.scrollTop = l.top;
+  }
   const sheet = app.querySelector(".modal");
   if(sheet && oldSheet && title(sheet) === was){ sheet.parentElement.classList.add("still"); sheet.scrollTop = sheetTop; }
   if(ui.rest) tickRest();
@@ -1716,7 +1803,10 @@ function render(){
       }
     } else {
       if(ui.openId!==ex.id){
-        h += `<button class="logbtn ${isDone?"again":ex===upNext?"":"quiet"}" onclick="openLog('${ex.id}')">${isDone?"Again":"Log"}</button>`;
+        h += isDone
+          ? `<span class="twobtn"><button onclick="openEdit('${ex.id}',0)" aria-label="Edit today's ${esc(ex.name)}">Edit</button>
+               <button onclick="openLog('${ex.id}')">Again</button></span>`
+          : `<button class="logbtn ${ex===upNext?"":"quiet"}" onclick="openLog('${ex.id}')">Log</button>`;
       }
       h += `</div>`; // crow
     }
@@ -1730,13 +1820,7 @@ function render(){
 
     if(ui.openId===ex.id && !ui.editMode){
       const f = ui.form;
-      const stepRow = (lbl,field,step,min,val)=>`
-        <div class="step">
-          <span class="lbl">${lbl}</span>
-          <button class="pm" onclick="adj('${field}',-${step},${min})" aria-label="Decrease ${lbl}">−</button>
-          <span class="val" onclick="typeVal('${field}','${lbl}',${min})" title="Tap to type">${val}</span>
-          <button class="pm" onclick="adj('${field}',${step},${min})" aria-label="Increase ${lbl}">+</button>
-        </div>`;
+      const stepRow = (lbl,field,step,min,val) => stepHTML(lbl, val, `adj('${field}',-${step},${min})`, `adj('${field}',${step},${min})`, `typeVal('${field}','${lbl}',${min})`);
       const c = ui.count, A = setList(), at = c.at !== null && c.at < A.length && !ui.adjust ? c.at : null;
       const same = ui.setsShown === c.sets; ui.setsShown = c.sets; // the number only bounces when a set is counted
       const counter = c.done
@@ -1755,15 +1839,7 @@ function render(){
            </div>`;
       h += `<div class="panel">
         ${counter}
-        <div class="sets" role="group" aria-label="Reps in each set">${A.map((n,i)=>`
-          <button class="setbox ${i<c.sets?"done":""} ${i===at?"on":""}" onclick="pickSet(${i})" aria-pressed="${i===at}"
-            aria-label="Set ${i+1}, ${n} reps, ${i<c.sets?"done":"to do"}"><span>Set ${i+1}</span>${n}</button>`).join("")}</div>
-        ${at!==null ? `<div class="step">
-          <span class="lbl">Set ${at+1}</span>
-          <button class="pm" onclick="putSet(${at},${Math.max(1,A[at]-1)})" aria-label="One rep fewer in set ${at+1}">−</button>
-          <span class="val" onclick="typeSet(${at})" title="Tap to type">${A[at]}<small> reps</small></span>
-          <button class="pm" onclick="putSet(${at},${A[at]+1})" aria-label="One rep more in set ${at+1}">+</button>
-        </div>` : ""}
+        ${setsHTML(A, c.sets, at, {pick:"pickSet", put:"putSet", type:"typeSet"})}
         ${(()=>{
           if(!last || c.sets>0 || at!==null || levelText(f)!==levelText(last)) return "";
           const st = nextTarget(last, inc, log), sk = levelStreak(log);
@@ -1784,10 +1860,10 @@ function render(){
 
     if(ui.histId===ex.id && !ui.editMode && log.length){
       h += progHTML(log) + `<div class="histhead">History \u00b7 ${log.length} session${log.length===1?"":"s"}</div>
-        <div class="hist">` + log.map((e,i)=>`
-        <div class="hrow">
-          <span class="date">${absDate(e.date)}</span>
-          ${numHTML(e,17)}
+        <div class="hist" data-ex="${ex.id}">` + log.map((e,i)=>`
+        <div class="hrow ${e===ui.edited?"just":""}">
+          <button class="hedit" onclick="openEdit('${ex.id}',${i})" aria-label="Edit ${levelText(e)}, ${absDate(e.date)}">
+            <span class="date">${absDate(e.date)}</span>${numHTML(e,17)}<span class="pen">${PENCIL}</span></button>
           <button class="hx" onclick="delEntry('${ex.id}',${i})" aria-label="Delete entry">×</button>
         </div>`).join("") + `</div>`;
     }
@@ -1898,12 +1974,29 @@ function render(){
     </div></div>`;
   }
 
+  if(ui.edit){
+    const ed = ui.edit, ex = findEx(ed.exId), inc = ex.inc || WEIGHT_STEP, n = ed.list.length, today = todayISO();
+    const day = ed.date === today ? "Today" : new Date(ed.date+"T12:00:00").toLocaleDateString(undefined, {weekday:"long"});
+    h += `<div class="overlay snug"><div class="modal"><h3>Edit entry</h3><p>${esc(ex.name)}</p>
+      <div class="editrows">
+        ${stepHTML("Date", `<span class="day">${absDate(ed.date)}<small>${day}</small></span>`, "editDay(-1)", "editDay(1)", "typeEdit('date')", ["One day earlier","One day later"], ed.date >= today)}
+        ${stepHTML(unit(), ed.weight, `setEdit({weight:${round1(Math.max(0, ed.weight-inc))}})`, `setEdit({weight:${round1(ed.weight+inc)}})`, "typeEdit('weight')")}
+        ${stepHTML("sets", n, `editSets(${n-1})`, `editSets(${n+1})`, "typeEdit('sets')")}
+        ${setsHTML(ed.list, n, ed.at, {pick:"pickEdit", put:"editReps", type:"typeEditReps"})}
+      </div>
+      <div class="row">
+        <button class="cancel" onclick="closeEdit()">Cancel</button>
+        <button class="save" onclick="saveEdit()">Save changes</button>
+      </div></div></div>`;
+  }
+
   if(ui.modal){
     const m = ui.modal;
     h += `<div class="overlay" onclick="modalCancel()"><div class="modal" onclick="event.stopPropagation()">
       <h3>${esc(m.title)}</h3>
       ${m.message?`<p>${esc(m.message)}</p>`:""}
-      ${m.kind==="prompt"?`<input id="modal-in" value="${esc(String(m.value))}" inputmode="${m.inputMode}" onkeydown="if(event.key==='Enter')modalOK()">`:""}
+      ${m.kind==="prompt"?`<input id="modal-in" value="${esc(String(m.value))}" ${m.inputMode==="date"
+        ? `type="date" max="${todayISO()}" style="color-scheme:${isDark()?"dark":"light"}"` : `inputmode="${m.inputMode}"`} onkeydown="if(event.key==='Enter')modalOK()">`:""}
       <div class="row">
         ${m.kind==="alert"
           ? `<button class="save" onclick="modalOK()">OK</button>`
