@@ -3,7 +3,7 @@
   GYM LOG — standalone version (no Claude connection)
   Build status / continuation notes:
   [x] Same features as artifact version: sessions, log with steppers, auto progression
-      (8→10→12 reps then +2.5kg), auto-dated history, edit mode, export/import JSON
+      (one rep on one set at a time up to 12s, then more weight), auto-dated history, edit mode, export/import JSON
   [x] Saves to localStorage (key 'gym-tracker-v1'), works offline once loaded
   [x] Home-screen friendly (apple-mobile-web-app meta tags)
   [x] Set counter: big tap pad counts completed sets (tap once per set), undo/reset
@@ -90,8 +90,10 @@
       replay their entrance animation on each re-render (paint adds .still)
   [x] Workout UI pass: done-today cards (green tick, "Again"), only the next exercise's Log is filled, opening a log
       scrolls it into view, session clock + rest timer live in a fixed bottom bar, 12px minimum text, 44px targets
-  [x] Progress chart above each exercise's history: best weight per day (reps if bodyweight), slide/arrow-key readout,
-      3 months / 1 year / All when there is enough history
+  [x] Progress charts above each exercise's history: best weight per day, plus total reps at the current weight;
+      slide/arrow-key readout, 3 months / 1 year / All when there is enough history
+  [x] Reps per set: a box per set in the log panel, +/- to correct one; uneven entries carry setReps [11,10,10,10] and
+      reps = the lowest, even ones are stored as before. Set in progress is saved on every change (12h limit on restore)
   [ ] Future: auto-deload, per-exercise rest length setting; iCloud/CloudKit sync (native)
 -->
 <html lang="en">
@@ -243,6 +245,7 @@ button:focus-visible{outline:2px solid var(--amber); outline-offset:2px;}
 .exname{font-size:16px; font-weight:600; margin-bottom:4px;}
 .num{font-family:var(--font); font-weight:var(--numw); white-space:nowrap;}
 .num .x{color:var(--dim); margin:0 4px;}
+.lastline .list, .num .long{white-space:normal;} /* otherwise a list moves to the next line in one piece */
 .lastline{display:flex; align-items:baseline; gap:10px; flex-wrap:wrap;}
 .date{font-size:12px; color:var(--dim);}
 .next{font-size:12px; color:var(--amber); margin-top:4px;}
@@ -259,22 +262,30 @@ button:focus-visible{outline:2px solid var(--amber); outline-offset:2px;}
   display:flex; flex-direction:column; gap:10px;}
 .step{display:flex; align-items:center; gap:10px; width:100%;}
 .step .lbl{font-size:12px; letter-spacing:.12em; text-transform:uppercase;
-  color:var(--dim); width:42px; flex-shrink:0;}
+  color:var(--dim); min-width:42px; flex-shrink:0; white-space:nowrap;}
 .step .pm{width:52px; height:52px; border-radius:12px; border:1px solid var(--line);
   background:var(--card-up); color:var(--text); font-size:24px; font-weight:700;
   display:flex; align-items:center; justify-content:center; user-select:none; flex-shrink:0;}
+.step .val small{font-family:system-ui,-apple-system,sans-serif; font-size:14px; font-weight:400; color:var(--dim);}
 .step .val{flex:1; min-width:0; text-align:center; font-size:30px;
   font-family:var(--font); font-weight:700; cursor:pointer;}
 .counter{border:1px solid var(--line); background:var(--card-up); border-radius:14px;
   padding:18px 0 14px; text-align:center; user-select:none; -webkit-user-select:none; cursor:pointer; position:relative;}
 .counter.done{border-color:var(--done-line);}
-.undo{position:absolute; top:8px; right:8px; width:44px; height:44px; border-radius:10px;
+.undo{position:absolute; top:8px; right:8px; min-width:44px; height:44px; border-radius:10px;
   border:1px solid var(--line); background:var(--card); color:var(--dim);
-  font-size:22px; font-weight:700; display:flex; align-items:center; justify-content:center; line-height:1; padding:0;}
+  font-size:13px; font-weight:600; display:flex; align-items:center; justify-content:center; line-height:1; padding:0 7px;}
 .counter .big{font-family:var(--font); font-weight:var(--numw); font-size:64px; line-height:1; color:var(--amber);}
 .counter .of{font-size:14px; color:var(--dim); margin-top:2px;}
-.counter .setlbl{font-size:12px; letter-spacing:.05em; text-transform:uppercase; color:var(--dim); margin-bottom:6px;}
+.counter .setlbl{font-size:12px; letter-spacing:.03em; text-transform:uppercase; color:var(--dim); margin-bottom:6px;}
 .counter .donemsg{font-size:18px; font-weight:700; color:var(--done); padding:14px 0;}
+.sets{display:flex; flex-wrap:wrap; gap:6px;}
+.setbox{flex:1 1 46px; min-height:50px; padding:4px 0; border-radius:10px; border:1px solid var(--line); background:transparent;
+  color:var(--dim); font-family:var(--font); font-weight:var(--numw); font-size:18px; line-height:1.25; text-align:center;}
+.setbox span{display:block; font-family:system-ui,-apple-system,sans-serif; font-size:12px; font-weight:400; color:var(--dim);}
+.setbox.done, .setbox.done span{color:var(--text);}
+.setbox.done{border-color:var(--done-line); background:var(--card-up);}
+.setbox.on{border-color:var(--amber); box-shadow:0 0 0 1px var(--amber);}
 .caption{font-size:13px; color:var(--amber); text-align:center;}
 .cbtns{display:flex; gap:8px;}
 .sbtn.ico{padding:8px 0; width:38px; flex:0 0 38px; text-align:center; font-size:12px;}
@@ -293,12 +304,14 @@ button:focus-visible{outline:2px solid var(--amber); outline-offset:2px;}
 .prog svg{display:block; width:100%; height:auto; margin-top:8px; touch-action:pan-y; cursor:crosshair; border-radius:8px; user-select:none; -webkit-user-select:none;}
 .prog svg:focus-visible{outline:2px solid var(--amber); outline-offset:2px;}
 .prog svg text{font-size:12px; fill:var(--dim);}
-.prog .seg{margin:10px 0 0;}
+.prog .seg{margin:0 0 12px;}
+.chart + .chart{margin-top:14px;}
+.progcap{font-size:12px; color:var(--dim);}
 .prog .seg button{min-height:44px; padding:0; font-size:13px;}
 .histhead{margin-top:12px; padding-top:10px; border-top:1px solid var(--line);
   font-size:12px; letter-spacing:.1em; text-transform:uppercase; color:var(--dim);}
 .hist{max-height:242px; overflow-y:auto; -webkit-overflow-scrolling:touch; margin-top:2px;}
-.hrow{display:flex; align-items:center; justify-content:space-between;}
+.hrow{display:flex; align-items:center; justify-content:space-between; gap:8px;}
 .hrow .date{width:90px;}
 .hx{background:none; border:none; color:var(--dim); font-size:18px; width:44px; height:44px; margin-right:-12px; padding:0;}
 .addbtn{width:100%; padding:14px 0; border-radius:14px; border:1px dashed var(--line);
@@ -346,7 +359,7 @@ button:focus-visible{outline:2px solid var(--amber); outline-offset:2px;}
 @keyframes pop{0%{transform:scale(1.22)}100%{transform:scale(1)}}
 .overlay{animation:fadein .15s ease;}
 .modal{animation:rise .18s ease;}
-.still, .still .modal{animation:none;} /* already open: don't replay the entrance on a re-render */
+.still, .still .modal, .counter .big.still{animation:none;} /* already open: don't replay the entrance on a re-render */
 .seg{display:flex; gap:4px; padding:4px; margin:10px 0 16px; background:var(--card-up); border:1px solid var(--line); border-radius:12px;}
 .seg button{flex:1; padding:10px 0; border:none; border-radius:9px; background:transparent; color:var(--dim); font-size:14px; font-weight:600;}
 .seg button.on{background:var(--amber); color:var(--on-amber);}
@@ -422,7 +435,7 @@ button:focus-visible{outline:2px solid var(--amber); outline-offset:2px;}
 <script>
 "use strict";
 // ---------- constants ----------
-const APP_VERSION = "v38"; // keep in sync with sw.js CACHE version on each deploy
+const APP_VERSION = "v39"; // keep in sync with sw.js CACHE version on each deploy
 const KEY = "gym-tracker-v1";
 const SNAP_KEY = "gym-tracker-snapshots-v1"; // rolling auto-backups, separate from main data
 const MAX_SNAPS = 10;
@@ -430,7 +443,8 @@ const DAY_MS = 86400000;
 const BACKUP_DAYS = 14;  // remind when the last export is at least this old
 const BACKUP_SNOOZE = 3; // days "Later" hides the reminder
 const WEIGHT_STEP = 2.5;
-const LADDER = [8, 10, 12];
+const TOP_REPS = 12, START_REPS = 8; // work every set up to 12 reps, then add weight and start again at 8
+const MAX_SETS = 30;
 
 // ---------- seed (user's current numbers) ----------
 // ---------- exercise descriptions (looked up by name; renaming unlinks automatically) ----------
@@ -634,11 +648,24 @@ function sessionLastDate(s){
   }
   return max;
 }
-function levelStreak(log){
-  if(!log || !log.length) return 0;
-  const {weight, reps} = log[0];
+// ---------- reps per set ----------
+// A level is {weight, reps, sets}. Only when the sets differ does it also carry setReps, e.g. [11,10,10,10], and reps is
+// then the lowest of them. So old entries and backups need no converting, and an older copy of the app can read new ones.
+function evenSets(e){ return !(Array.isArray(e.setReps) && e.setReps.length === e.sets && e.setReps.every(n => n > 0)); }
+function repsOf(e){ return evenSets(e) ? Array.from({length: Math.max(1, Math.min(MAX_SETS, e.sets) || 1)}, () => +e.reps) : e.setReps.map(Number); }
+function totalReps(e){ return evenSets(e) ? e.reps*e.sets : repsOf(e).reduce((a,n) => a+n, 0); }
+function bestSet(e){ return evenSets(e) ? e.reps : Math.max(...e.setReps); }
+function level(weight, list){
+  const reps = Math.min(...list), l = {weight, reps, sets: list.length};
+  if(list.some(n => n !== reps)) l.setReps = list;
+  return l;
+}
+function levelText(e){ return `${e.weight===0?"BW":e.weight} \u00d7 ${evenSets(e) ? e.reps+" \u00d7 "+e.sets : e.setReps.join(", ")}`; }
+
+function levelStreak(log){ // workouts in a row at the same weight and reps, whichever order the sets came in
+  const key = e => e.weight+"|"+(evenSets(e) ? e.reps : repsOf(e).sort((a,b) => b-a));
   let n = 0;
-  for(const e of log){ if(e.weight===weight && e.reps===reps) n++; else break; }
+  while(log && n < log.length && key(log[n]) === key(log[0])) n++;
   return n;
 }
 function sessionDoneToday(s){
@@ -656,16 +683,19 @@ function dueSessionIdx(){
   return idx;
 }
 
+// The next small step: one more rep on one set, always the first of the lowest, until every set reaches 12. Then more weight.
 function nextTarget(last, inc, log){
   inc = inc || WEIGHT_STEP;
-  if(!last) return {weight:20, reps:8, sets:4};
-  // full sets = the most sets you've done at this weight (partials don't lower the bar)
-  const S = Math.max(last.sets, ...(log||[]).filter(e=>e.weight===last.weight).map(e=>e.sets));
-  if(last.sets < S) return {weight:last.weight, reps:last.reps, sets:S, partial:true};
-  if(last.weight === 0 && last.reps >= 12) return {weight:0, reps:last.reps+2, sets:S, bw:true}; // bodyweight: keep climbing reps
-  if(last.reps >= 12) return {weight: round1(last.weight+inc), reps:8, sets:S};
-  const r = LADDER.find(x=>x>last.reps) ?? 12;
-  return {weight:last.weight, reps:r, sets:S};
+  if(!last) return {weight:20, reps:START_REPS, sets:4};
+  const here = (log||[]).filter(e => e.weight === last.weight);
+  const S = Math.max(last.sets, ...here.map(e => e.sets)); // the most sets you've done at this weight (partials don't lower the bar)
+  const R = repsOf(last), low = Math.min(...R), up = R.indexOf(low);
+  if(last.sets < S){ // finish all sets: take the missing ones from the last full workout, never above what you just did
+    const full = repsOf(here.find(e => e.sets === S));
+    return {...level(last.weight, full.map((n,i) => R[i] ?? Math.min(low, n))), partial:true};
+  }
+  if(low >= TOP_REPS && last.weight !== 0) return level(round1(last.weight+inc), R.map(() => START_REPS));
+  return {...level(last.weight, R.map((n,i) => i === up ? n+1 : n)), up, bw: low >= TOP_REPS}; // bodyweight: keep climbing reps
 }
 
 function relDate(iso){
@@ -685,11 +715,12 @@ function absDate(iso){
   return d.toLocaleDateString(undefined, opts);
 }
 
-function numHTML(w,r,s,size,color,labels){
+function numHTML(e,size,color,labels){
   const xs = Math.max(12, Math.round(size*.6)), us = Math.max(12, Math.round(size*.42));
   const u = t => labels ? `<span style="color:var(--dim);font-size:${us}px;font-family:system-ui,-apple-system,sans-serif;font-weight:400;margin-left:2px">${t}</span>` : "";
-  const W = (w === 0) ? "BW" : w + (labels ? "" : "");
-  return `<span class="num" style="font-size:${size}px;${color?`color:${color};`:""}">${w===0?"BW":w}${w===0?"":u(unit())}<span class="x" style="font-size:${xs}px">×</span>${r}${u("reps")}<span class="x" style="font-size:${xs}px">×</span>${s}${u("sets")}</span>`;
+  const x = `<span class="x" style="font-size:${xs}px">×</span>`;
+  const r = evenSets(e) ? e.reps+u("reps")+x+e.sets+u("sets") : `<span class="list${e.sets>5?" long":""}">${e.setReps.join(", ")}</span>`+u("reps");
+  return `<span class="num" style="font-size:${size}px;${color?`color:${color};`:""}">${e.weight===0?"BW":e.weight+u(unit())}${x}${r}</span>`;
 }
 
 // ---------- in-app dialogs (replace prompt/confirm/alert) ----------
@@ -731,34 +762,32 @@ function openLog(exId){
   ui.adjust = false;
   if(!last){
     if(ex.start === 0){
-      ui.form = {weight: 0, reps: 8, sets: 4};
-      ui.count = {sets:0, done:false};
+      ui.form = {weight: 0, reps: START_REPS, sets: 4};
+      ui.count = newCount();
       ui.openId = exId; ui.savedId = null; render(); bringIntoView(document.getElementById("card-"+exId), "start");
       return;
     }
     askPrompt("Starting weight for "+ex.name+" ("+unit()+")", ex.start || 20, v=>{
       const n = parseNum(v);
-      ui.form = {weight: (!isNaN(n) && n>0) ? round1(n) : (ex.start||20), reps: 8, sets: 4};
-      ui.count = {sets:0, done:false};
+      ui.form = {weight: (!isNaN(n) && n>0) ? round1(n) : (ex.start||20), reps: START_REPS, sets: 4};
+      ui.count = newCount();
       ui.openId = exId; ui.savedId = null; render(); bringIntoView(document.getElementById("card-"+exId), "start");
     }, "decimal");
     return;
   }
   const t0 = nextTarget(last, ui.inc, data.logs[exId]);
-  ui.form = t0.partial
-    ? {weight: t0.weight, reps: t0.reps, sets: t0.sets}   // retry the level with full sets
-    : {weight: last.weight, reps: last.reps, sets: last.sets}; // repeat current level
-  ui.count = {sets:0, done:false};
+  const go = t0.partial ? t0 : last; // retry the level with full sets, or repeat the current level
+  ui.form = level(go.weight, repsOf(go));
+  ui.count = newCount();
   ui.openId = exId; ui.savedId = null; render(); bringIntoView(document.getElementById("card-"+exId), "start");
 }
 function bringIntoView(el, block){
   if(el) el.scrollIntoView({block, behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth"});
 }
 function stepUp(exId){
-  const last = (data.logs[exId]||[])[0];
-  const t = nextTarget(last, ui.inc, data.logs[exId]);
-  ui.form = {weight: t.weight, reps: t.reps, sets: t.sets};
-  ui.adjust = true; // reveal the numbers so the step-up is visible and further-tweakable
+  const log = data.logs[exId]||[], t = nextTarget(log[0], ui.inc, log);
+  ui.form = level(t.weight, repsOf(t));
+  ui.adjust = t.up === undefined; ui.count.at = t.up ?? null; // show what changed, ready to tweak
   render();
   bringIntoView(document.querySelector(".actions"), "nearest");
 }
@@ -775,10 +804,18 @@ function cycleInc(exId){
 function closeLog(){ stopRest(false); ui.openId=null; render(); }
 
 function adj(field, delta, min){
-  setForm(field, Math.max(min, ui.form[field]+delta));
+  const f = ui.form;
+  if(field === "reps" && !evenSets(f)) setPlan(repsOf(f).map(n => Math.max(min, n+delta))); // move every set, keeping the pattern
+  else setForm(field, Math.max(min, f[field]+delta));
 }
 function setForm(field, n){
-  ui.form[field] = field==="weight" ? round1(n) : Math.round(n);
+  const f = ui.form, P = repsOf(f);
+  if(field === "weight"){ f.weight = round1(n); render(); }
+  else if(field === "reps") setPlan(P.map(() => Math.round(n)));
+  else setPlan(Array.from({length: Math.min(MAX_SETS, Math.round(n))}, (_,i) => P[Math.min(i, P.length-1)]));
+}
+function setPlan(list){
+  ui.form = level(ui.form.weight, list);
   const c = ui.count; // changing the set target can finish or reopen the counter
   c.done = c.sets > 0 && c.sets >= ui.form.sets;
   if(c.done) stopRest(false);
@@ -816,8 +853,8 @@ function endSession(){
   const entries = [];
   for(const id in data.logs) for(const e of data.logs[id]) if(e.ts && e.ts >= start) entries.push(e);
   const sets = entries.reduce((a,e)=>a+e.sets,0);
-  const reps = entries.reduce((a,e)=>a+e.reps*e.sets,0);
-  const vol  = Math.round(entries.reduce((a,e)=>a+e.weight*e.reps*e.sets,0));
+  const reps = entries.reduce((a,e)=>a+totalReps(e),0);
+  const vol  = Math.round(entries.reduce((a,e)=>a+e.weight*totalReps(e),0));
   const durMs = Date.now() - start;
   const bw = data.settings && data.settings.bw;
   const bwKg = bw ? (unit() === "lb" ? bw * 0.4536 : bw) : null;
@@ -954,21 +991,34 @@ function tapSet(){
   if(soundOn() && !audioCtx){ try{ audioCtx = new (window.AudioContext||window.webkitAudioContext)(); }catch(e){} }
   if(audioCtx && audioCtx.state === "suspended") audioCtx.resume();
   const c = ui.count; if(c.done) return;
-  c.sets++;
+  c.at = c.sets++;
   if(c.sets >= ui.form.sets){ c.done = true; stopRest(false); }
   else startRest();
   render();
 }
 function undoSet(){
-  const c = ui.count;
-  if(c.sets > 0){ c.sets--; c.done = false; render(); }
+  const c = ui.count; if(!c.sets) return;
+  delete c.fix[--c.sets]; // back to the plan for that set
+  c.done = false; c.at = c.sets ? c.sets-1 : null;
+  render();
 }
-function resetCount(){ ui.count = {sets:0, done:false}; render(); }
-
-function countedSets(){
-  const c = ui.count;
-  if(!c || c.sets===0) return null; // counter untouched
-  return c.sets;
+// sets = how many are done, fix = reps that differed from the plan, at = the set whose reps are showing
+function newCount(){ return {sets:0, done:false, fix:[], at:null}; }
+// Reps in each set: what you did for the finished ones, the plan for the rest
+function setList(){
+  const c = ui.count, P = repsOf(ui.form);
+  return Array.from({length: Math.max(P.length, c.sets)}, (_,i) => (i < c.sets ? c.fix[i] : null) ?? P[Math.min(i, P.length-1)]);
+}
+function pickSet(i){ ui.count.at = i; ui.adjust = false; render(); }
+function putSet(i, n){
+  if(i < ui.count.sets){ ui.count.fix[i] = n; render(); }
+  else setPlan(repsOf(ui.form).map((p,k) => k === i ? n : p));
+}
+function typeSet(i){
+  askPrompt("Reps in set "+(i+1), setList()[i], v => {
+    const n = Math.round(parseNum(v));
+    if(n >= 1) putSet(i, n);
+  }, "numeric");
 }
 
 function prReport(prev, entry){
@@ -976,8 +1026,10 @@ function prReport(prev, entry){
   const maxW = Math.max(...prev.map(e=>e.weight));
   if(entry.weight > maxW) return {kind:"weight", now:entry.weight, was:maxW};
   if(entry.weight === maxW){
-    const bestR = Math.max(...prev.filter(e=>e.weight===maxW).map(e=>e.reps));
-    if(entry.reps > bestR) return {kind:"reps", now:entry.reps, was:bestR, w:entry.weight};
+    const at = prev.filter(e=>e.weight===maxW);
+    const bestR = Math.max(...at.map(bestSet)), bestT = Math.max(...at.map(totalReps));
+    if(bestSet(entry) > bestR) return {kind:"reps", now:bestSet(entry), was:bestR, w:entry.weight};
+    if(totalReps(entry) > bestT) return {kind:"total", now:totalReps(entry), was:bestT, w:entry.weight};
   }
   return null;
 }
@@ -985,9 +1037,8 @@ function prReport(prev, entry){
 function saveLog(exId){
   if(ui.savedId === exId) return; // second tap while "Saved" is showing
   const date = todayISO();
-  const cs = countedSets();
-  const entry = {date, ts: Date.now(), ...ui.form};
-  if(cs !== null) entry.sets = Math.max(1, cs);
+  const list = setList(), done = ui.count.sets;
+  const entry = {date, ts: Date.now(), ...level(ui.form.weight, done ? list.slice(0, done) : list)}; // counter untouched: all of them
   const pr = prReport(data.logs[exId]||[], entry);
   data.logs[exId] = [entry, ...(data.logs[exId]||[])];
   persist();
@@ -1025,79 +1076,94 @@ function saveLog(exId){
   }
 }
 
-// ---------- progress chart ----------
+// ---------- progress charts ----------
 const RANGES = [["3m","3 months",92],["1y","1 year",366],["all","All",Infinity]];
 const dayNum = iso => Math.round(Date.parse(iso+"T00:00:00Z")/DAY_MS);
-// One point per day (the best set level that day), oldest first
+// One point per day (the best level that day), oldest first
 function progPoints(log){
   const byDay = {};
-  for(const e of log){ const b = byDay[e.date]; if(!b || e.weight > b.weight || (e.weight === b.weight && e.reps > b.reps)) byDay[e.date] = e; }
+  for(const e of log){ const b = byDay[e.date]; if(!b || e.weight > b.weight || (e.weight === b.weight && totalReps(e) > totalReps(b))) byDay[e.date] = e; }
   return Object.keys(byDay).sort().map(d => ({...byDay[d], x:dayNum(d)}));
 }
+// Two small charts, never one with two scales: weight, when it changed in the period, and total reps at the current weight,
+// where the gains between weight increases show
 function progView(log){
   const all = progPoints(log), today = dayNum(todayISO());
   const ranges = RANGES.filter(([,,n]) => n === Infinity || (all.length && today - all[0].x > n)); // only ranges that hide something
   const range = ranges.find(x => x[0] === ui.range) || ranges[ranges.length-1];
-  const pts = all.filter(p => today - p.x <= range[2]);
-  const field = all.every(p => p.weight === 0) ? "reps" : "weight"; // bodyweight moves progress by reps
-  return {pts, ranges, range, field, unit: field === "reps" ? "reps" : unit()};
+  const charts = [], add = (title, unit, pts, y) => {
+    pts = pts.filter(p => today - p.x <= range[2]).map(p => ({...p, y:y(p)})).filter(p => Number.isFinite(p.y)); // skip damaged entries
+    if(pts.length > 1) charts.push({title, unit, pts});
+    return pts;
+  };
+  if(all.length){
+    const w = all[all.length-1].weight;
+    if(add("Weight", unit(), all, p => p.weight).every(p => p.y === w)) charts.length = 0; // a flat line says nothing
+    add("Total reps at "+(w===0 ? "bodyweight" : w+" "+unit()), "reps", progPoints(log.filter(e => e.weight === w)), totalReps);
+  }
+  return {ranges, range, charts};
 }
-function niceTicks(lo, hi){
-  if(lo === hi){ lo = Math.max(0, lo-1); hi += 1; }
+function niceTicks(lo, hi, least = 0){ // least = smallest step that makes sense (1 for reps)
+  if(hi-lo <= least){ lo = Math.max(0, lo-1); hi += 1; }
   const raw = (hi-lo)/3, mag = 10**Math.floor(Math.log10(raw));
-  const step = [1,2,2.5,5,10].map(k=>k*mag).find(k=>k>=raw);
+  const step = Math.max(least, [1,2,2.5,5,10].map(k=>k*mag).find(k=>k>=raw));
   const out = []; for(let i = Math.floor(lo/step+1e-9); ; i++){ const v = Math.round(i*step*100)/100; out.push(v); if(v >= hi-1e-9) return out; }
 }
+let progNow = []; // the charts on screen
 function progHTML(log){
-  const v = progView(log), {pts, field} = v;
+  const v = progView(log);
+  progNow = v.charts;
   const seg = v.ranges.length > 1 ? `<div class="seg">${v.ranges.map(([k,n]) =>
     `<button class="${v.range[0]===k?"on":""}" aria-pressed="${v.range[0]===k}" onclick="setRange('${k}')">${n}</button>`).join("")}</div>` : "";
-  if(pts.length < 2) return `<div class="prog"><div class="progsub" style="text-align:left">${v.ranges.length>1 ? "Not enough workouts in this period for a chart." : "Log this on another day to see your progress as a chart."}</div>${seg}</div>`;
-  const W = Math.min(window.innerWidth, 480) - 62, H = 150;
-  const ticks = niceTicks(Math.min(...pts.map(p=>p[field])), Math.max(...pts.map(p=>p[field])));
+  return `<div class="prog">${seg}${v.charts.map(chartHTML).join("") || `<div class="progsub" style="text-align:left">${
+    v.ranges.length>1 ? "Not enough workouts in this period for a chart." : "Log this on another day to see your progress as a chart."}</div>`}</div>`;
+}
+const amount = (n, u) => n+" "+(u==="reps" && n===1 ? "rep" : u);
+function chartHTML(c, k){
+  const pts = c.pts, W = Math.min(window.innerWidth, 480) - 62, H = 130;
+  const ticks = niceTicks(Math.min(...pts.map(p=>p.y)), Math.max(...pts.map(p=>p.y)), c.unit==="reps" ? 1 : 0);
   const L = Math.max(...ticks.map(t=>String(t).length))*7 + 10, R = 10, T = 10, B = 24;
   const x0 = pts[0].x, x1 = pts[pts.length-1].x, lo = ticks[0], hi = ticks[ticks.length-1];
   const X = p => round1(L + (p.x-x0)/(x1-x0)*(W-L-R)), Y = n => round1(T + (hi-n)/(hi-lo)*(H-T-B));
-  const line = pts.map((p,i) => (i?"L":"M")+X(p)+" "+Y(p[field])).join("");
-  const last = pts[pts.length-1], diff = round1(last[field]-pts[0][field]);
-  const rest = `${diff>0?"Up "+diff+" "+v.unit:diff<0?"Down "+(-diff)+" "+v.unit:"No change"} since ${absDate(pts[0].date)}`;
-  return `<div class="prog" id="prog" data-rest="${esc(rest)}">
-    <div class="progtop"><span class="progval" id="progval">${last[field]} ${v.unit}</span><span class="progsub" id="progsub">${rest}</span></div>
-    <svg viewBox="0 0 ${W} ${H}" tabindex="0" role="img" aria-label="${field==="reps"?"Reps":"Weight"} over time. ${rest}. Use the left and right arrow keys to step through workouts."
-      onpointerdown="progMove(event)" onpointermove="progMove(event)" onpointerleave="progPick(null)" onpointercancel="progPick(null)" onkeydown="progKey(event)" onblur="progPick(null)">
+  const line = pts.map((p,i) => (i?"L":"M")+X(p)+" "+Y(p.y)).join("");
+  const last = pts[pts.length-1], diff = round1(last.y-pts[0].y);
+  const rest = `${diff>0?"Up "+amount(diff,c.unit):diff<0?"Down "+amount(-diff,c.unit):"No change"} since ${absDate(pts[0].date)}`;
+  return `<div class="chart" data-k="${k}" data-rest="${esc(rest)}">
+    <div class="progcap">${c.title}</div>
+    <div class="progtop"><span class="progval">${amount(last.y,c.unit)}</span><span class="progsub">${rest}</span></div>
+    <svg viewBox="0 0 ${W} ${H}" tabindex="0" role="img" aria-label="${c.title} over time. ${rest}. Use the left and right arrow keys to step through workouts."
+      onpointerdown="progMove(event)" onpointermove="progMove(event)" onpointerleave="progPick(this,null)" onpointercancel="progPick(this,null)" onkeydown="progKey(event)" onblur="progPick(this,null)">
       ${ticks.map(t => `<line x1="${L}" x2="${W-R}" y1="${Y(t)}" y2="${Y(t)}" stroke="var(--line)"/><text x="${L-8}" y="${Y(t)+4}" text-anchor="end">${t}</text>`).join("")}
       <path d="${line}L${X(last)} ${H-B}L${X(pts[0])} ${H-B}Z" fill="var(--amber)" opacity=".1"/>
       <path d="${line}" fill="none" stroke="var(--amber)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
-      <line id="progx" y1="${T}" y2="${H-B}" stroke="var(--dim)" visibility="hidden"/>
-      ${pts.map((p,i) => `<circle class="pt" cx="${X(p)}" cy="${Y(p[field])}" r="${i===pts.length-1?4.5:0}" fill="var(--amber)" stroke="var(--card)" stroke-width="2"/>`).join("")}
+      <line class="progx" y1="${T}" y2="${H-B}" stroke="var(--dim)" visibility="hidden"/>
+      ${pts.map((p,i) => `<circle class="pt" cx="${X(p)}" cy="${Y(p.y)}" r="${i===pts.length-1?4.5:0}" fill="var(--amber)" stroke="var(--card)" stroke-width="2"/>`).join("")}
       <text x="${L}" y="${H-6}">${absDate(pts[0].date)}</text><text x="${W-R}" y="${H-6}" text-anchor="end">${absDate(last.date)}</text>
-    </svg>${seg}</div>`;
+    </svg></div>`;
 }
 function setRange(k){ ui.range = k; render(); }
-// Show one workout in the line above the chart, where a finger can't cover it. null = back to the overview
-let progIdx = null;
-function progPick(i){
-  const box = document.getElementById("prog"); if(!box) return;
-  const v = progView(data.logs[ui.histId]||[]), n = v.pts.length-1, p = v.pts[i ?? n], dots = box.querySelectorAll(".pt");
-  progIdx = i;
+// Show one workout in the line above its chart, where a finger can't cover it. null = back to the overview
+function progPick(svg, i){
+  const box = svg.closest(".chart"), c = progNow[box.dataset.k], n = c.pts.length-1, p = c.pts[i ?? n], dots = box.querySelectorAll(".pt");
+  c.at = i;
   dots.forEach((d,k) => d.setAttribute("r", k === (i ?? n) ? 4.5 : 0));
-  const x = document.getElementById("progx"), cx = dots[i ?? n].getAttribute("cx");
+  const x = box.querySelector(".progx"), cx = dots[i ?? n].getAttribute("cx");
   x.setAttribute("x1", cx); x.setAttribute("x2", cx); x.setAttribute("visibility", i === null ? "hidden" : "visible");
-  document.getElementById("progval").textContent = p[v.field]+" "+v.unit;
-  document.getElementById("progsub").textContent = i === null ? box.dataset.rest
-    : `${absDate(p.date)} \u00b7 ${v.field==="weight" ? p.reps+" reps \u00d7 " : ""}${p.sets} set${p.sets===1?"":"s"}`;
+  box.querySelector(".progval").textContent = amount(p.y, c.unit);
+  box.querySelector(".progsub").textContent = i === null ? box.dataset.rest
+    : `${absDate(p.date)} \u00b7 ${evenSets(p) ? `${amount(p.reps,"reps")} \u00d7 ${p.sets} set${p.sets===1?"":"s"}` : p.setReps.join(", ")+" reps"}`;
 }
 function progMove(ev){
   const svg = ev.currentTarget, box = svg.getBoundingClientRect(), x = (ev.clientX-box.left)*svg.viewBox.baseVal.width/box.width;
   let best = 0, gap = Infinity;
   svg.querySelectorAll(".pt").forEach((d,i) => { const g = Math.abs(d.getAttribute("cx")-x); if(g < gap){ gap = g; best = i; } });
-  if(best !== progIdx) progPick(best);
+  if(best !== progNow[svg.closest(".chart").dataset.k].at) progPick(svg, best);
 }
 function progKey(ev){
-  const n = ev.currentTarget.querySelectorAll(".pt").length-1, at = progIdx ?? n;
+  const svg = ev.currentTarget, c = progNow[svg.closest(".chart").dataset.k], n = c.pts.length-1, at = c.at ?? n;
   const to = {ArrowLeft:at-1, ArrowRight:at+1, Home:0, End:n}[ev.key];
   if(to === undefined) return;
-  ev.preventDefault(); progPick(Math.max(0, Math.min(n, to)));
+  ev.preventDefault(); progPick(svg, Math.max(0, Math.min(n, to)));
 }
 
 function toggleHist(exId){
@@ -1106,7 +1172,7 @@ function toggleHist(exId){
 }
 function delEntry(exId, idx){
   const e = data.logs[exId][idx];
-  askConfirm("Delete entry?", `${e.weight} × ${e.reps} × ${e.sets} from ${absDate(e.date)} will be deleted.`, ()=>{
+  askConfirm("Delete entry?", `${levelText(e)} from ${absDate(e.date)} will be deleted.`, ()=>{
     data.logs[exId].splice(idx,1); persist(); render();
   }, true);
 }
@@ -1198,8 +1264,10 @@ function sessionIdxOf(exId){
 // loses your counting. Written only when it changes; restored on next load.
 function syncDraft(){
   const dr = ui.openId && ui.savedId !== ui.openId ? {openId:ui.openId, form:ui.form, count:ui.count} : null;
-  if(JSON.stringify(dr) !== JSON.stringify(data.draft || null)){
-    if(dr) data.draft = dr; else delete data.draft;
+  const text = JSON.stringify(dr), {ts, ...was} = data.draft || {};
+  if(text !== JSON.stringify(data.draft ? was : null)){
+    // store a copy: the live objects keep changing, and compared with themselves they would never look different
+    if(dr) data.draft = {...JSON.parse(text), ts:Date.now()}; else delete data.draft;
     persist();
   }
 }
@@ -1602,7 +1670,7 @@ function render(){
     const last = log[0]||null;
     const isDone = doneToday(ex);
     const inc = ex.inc || WEIGHT_STEP;
-    const t = last ? nextTarget(last, inc, log) : {weight: ex.start || 20, reps: 8, sets: 4};
+    const t = last ? nextTarget(last, inc, log) : {weight: ex.start || 20, reps: START_REPS, sets: 4};
     h += `<div class="card ${isDone && !ui.editMode?"isdone":""}" id="card-${ex.id}"><div class="crow">
       <div class="cmain" onclick="${ui.editMode?`toggleExOpts('${ex.id}')`:`toggleHist('${ex.id}')`}">`;
     const infoBtn = exDesc(ex.name) ? `<button class="info" onclick="event.stopPropagation();showInfo('${ex.id}')" aria-label="What is this exercise?">i</button>` : "";
@@ -1613,18 +1681,18 @@ function render(){
       h += `<div class="exname">${esc(ex.name)}${infoBtn}</div>`;
       const desc = exDesc(ex.name);
       h += last
-        ? `<div class="lastline">${numHTML(last.weight,last.reps,last.sets,24,"",true)}${isDone?"":`<span class="date">${absDate(last.date)}</span>`}</div>`
+        ? `<div class="lastline">${numHTML(last,evenSets(last)?24:20,"",true)}${isDone?"":`<span class="date">${absDate(last.date)}</span>`}</div>`
         : `<div class="date">No entries yet</div>${desc?`<div class="exdesc">${esc(desc)}</div>`:""}`;
       if(last){
         const streak = levelStreak(log);
         if(isDone){
-          h += `<div class="next"><span class="donetag">✓ Done today</span> <span style="color:var(--dim)">· next ${numHTML(t.weight,t.reps,t.sets,14)}</span></div>`;
+          h += `<div class="next"><span class="donetag">✓ Done today</span> <span style="color:var(--dim)">· next ${numHTML(t,14)}</span></div>`;
         } else if(t.partial){
-          h += `<div class="next">Next step&nbsp;&nbsp;${numHTML(t.weight,t.reps,t.sets,15,"var(--amber)")} <span style="color:var(--dim)">· finish all sets</span></div>`;
+          h += `<div class="next">Next step&nbsp;&nbsp;${numHTML(t,15,"var(--amber)")} <span style="color:var(--dim)">· finish all sets</span></div>`;
         } else if(streak >= 3){
-          h += `<div class="next">${streak} sessions at this level — ready for ${numHTML(t.weight,t.reps,t.sets,15,"var(--amber)")}?</div>`;
+          h += `<div class="next">${streak} sessions at this level — ready for ${numHTML(t,15,"var(--amber)")}?</div>`;
         } else {
-          h += `<div class="next">Next step&nbsp;&nbsp;${numHTML(t.weight,t.reps,t.sets,15,"var(--amber)")}${t.bw?' <span style="color:var(--dim)">· add weight any time</span>':(last.reps>=12?' <span style="color:var(--dim)">· weight up</span>':"")}${streak===2?' <span style="color:var(--dim)">· 2 sessions here</span>':""}</div>`;
+          h += `<div class="next">Next step&nbsp;&nbsp;${numHTML(t,15,"var(--amber)")}${t.bw?' <span style="color:var(--dim)">· add weight any time</span>':(t.weight>last.weight?' <span style="color:var(--dim)">· weight up</span>':"")}${streak===2?' <span style="color:var(--dim)">· 2 sessions here</span>':""}</div>`;
         }
       } else {
         h += `<div class="next">First time — tap Log to set your start weight</div>`;
@@ -1657,7 +1725,7 @@ function render(){
       const p = ui.pr;
       h += `<div class="pr">\ud83c\udfc6 ${p.kind==="weight"
         ? `New best — ${p.now} ${unit()} <span style="font-weight:400;opacity:.8">(up from ${p.was})</span>`
-        : `Rep record at ${p.w===0?"BW":p.w+" "+unit()} — ${p.now} reps <span style="font-weight:400;opacity:.8">(was ${p.was})</span>`}</div>`;
+        : `${p.kind==="reps"?"Rep record":"Most reps"} at ${p.w===0?"BW":p.w+" "+unit()} — ${p.now} ${p.kind==="reps"?"in one set":"in total"} <span style="font-weight:400;opacity:.8">(was ${p.was})</span>`}</div>`;
     }
 
     if(ui.openId===ex.id && !ui.editMode){
@@ -1669,33 +1737,43 @@ function render(){
           <span class="val" onclick="typeVal('${field}','${lbl}',${min})" title="Tap to type">${val}</span>
           <button class="pm" onclick="adj('${field}',${step},${min})" aria-label="Increase ${lbl}">+</button>
         </div>`;
-      const c = ui.count;
+      const c = ui.count, A = setList(), at = c.at !== null && c.at < A.length && !ui.adjust ? c.at : null;
+      const same = ui.setsShown === c.sets; ui.setsShown = c.sets; // the number only bounces when a set is counted
       const counter = c.done
         ? `<div class="counter done">
-             <button class="undo" onclick="event.stopPropagation();undoSet()" aria-label="Undo a set">−</button>
+             <button class="undo" onclick="event.stopPropagation();undoSet()" aria-label="Undo a set">Undo</button>
              <div onclick="tapSet()" style="cursor:default">
                <div class="donemsg">All ${f.sets} sets done ✓</div>
-               <div class="of">tap − to undo a set</div>
+               <div class="of">Check your reps below, then save</div>
              </div>
            </div>`
         : `<div class="counter" onclick="tapSet()">
-             ${c.sets>0?`<button class="undo" onclick="event.stopPropagation();undoSet()" aria-label="Undo a set">−</button>`:""}
-             <div class="setlbl">Tap when you finish a set</div>
-             <div class="big">${c.sets}</div>
+             ${c.sets>0?`<button class="undo" onclick="event.stopPropagation();undoSet()" aria-label="Undo a set">Undo</button>`:""}
+             <div class="setlbl">Tap after each set</div>
+             <div class="big ${same?"still":""}">${c.sets}</div>
              <div class="of">of ${f.sets} sets</div>
            </div>`;
       h += `<div class="panel">
         ${counter}
+        <div class="sets" role="group" aria-label="Reps in each set">${A.map((n,i)=>`
+          <button class="setbox ${i<c.sets?"done":""} ${i===at?"on":""}" onclick="pickSet(${i})" aria-pressed="${i===at}"
+            aria-label="Set ${i+1}, ${n} reps, ${i<c.sets?"done":"to do"}"><span>Set ${i+1}</span>${n}</button>`).join("")}</div>
+        ${at!==null ? `<div class="step">
+          <span class="lbl">Set ${at+1}</span>
+          <button class="pm" onclick="putSet(${at},${Math.max(1,A[at]-1)})" aria-label="One rep fewer in set ${at+1}">−</button>
+          <span class="val" onclick="typeSet(${at})" title="Tap to type">${A[at]}<small> reps</small></span>
+          <button class="pm" onclick="putSet(${at},${A[at]+1})" aria-label="One rep more in set ${at+1}">+</button>
+        </div>` : ""}
         ${(()=>{
-          if(!last || c.sets>0 || f.weight!==last.weight || f.reps!==last.reps) return "";
+          if(!last || c.sets>0 || at!==null || levelText(f)!==levelText(last)) return "";
           const st = nextTarget(last, inc, log), sk = levelStreak(log);
           if(st.partial) return "";
-          return `<button class="stepup ${sk>=3?"ready":""}" onclick="stepUp('${ex.id}')">${sk>=3?"You're ready — try":"Feeling strong? Try"} ${st.weight===0?"BW":st.weight} × ${st.reps}</button>`;
+          return `<button class="stepup ${sk>=3?"ready":""}" onclick="stepUp('${ex.id}')">${sk>=3?"You're ready — try":"Feeling strong? Try"} ${st.up===undefined ? st.weight+" × "+st.reps : repsOf(st)[st.up]+" reps on set "+(st.up+1)}</button>`;
         })()}
-        <button class="adjtoggle" onclick="toggleAdjust()">${ui.adjust?"Hide" : "Change weight or reps"} · ${f.weight===0?"BW":f.weight} × ${f.reps} × ${f.sets}</button>
+        <button class="adjtoggle" onclick="toggleAdjust()">${ui.adjust?"Hide" : "Change weight or reps"} · ${levelText(level(f.weight, A))}</button>
         ${ui.adjust ? `
           ${stepRow(unit(),"weight",ui.inc||WEIGHT_STEP,0,f.weight)}
-          ${stepRow("reps","reps",1,1,f.reps)}
+          ${stepRow("reps","reps",1,1,evenSets(f)?f.reps:f.reps+"–"+bestSet(f))}
           ${stepRow("sets","sets",1,1,f.sets)}` : ""}
         <div class="actions">
           <button class="cancel" onclick="closeLog()">Cancel</button>
@@ -1709,7 +1787,7 @@ function render(){
         <div class="hist">` + log.map((e,i)=>`
         <div class="hrow">
           <span class="date">${absDate(e.date)}</span>
-          ${numHTML(e.weight,e.reps,e.sets,17)}
+          ${numHTML(e,17)}
           <button class="hx" onclick="delEntry('${ex.id}',${i})" aria-label="Delete entry">×</button>
         </div>`).join("") + `</div>`;
     }
@@ -1725,7 +1803,7 @@ function render(){
   }
 
   h += `<button class="addbtn" onclick="addEx()">+ Add exercise to ${esc(s.name)}</button>
-  <div class="foot">Tap an exercise name to see your progress and history · repeat your level until it feels solid, then step up: 8 → 10 → 12 reps, then more weight<br>
+  <div class="foot">Tap an exercise name to see your progress and history · repeat your level until it feels solid, then add a rep to one set at a time. At 12 reps on every set, add weight<br>
   Tip: in Safari use Share → Add to Home Screen to use this like an app</div>`;
 
   if(!ui.editMode && (data.active || ui.rest)){
@@ -1847,14 +1925,15 @@ readResetLink();
 if(countEntries(data) > 0 && !(data.settings && data.settings.backupFrom)) persist(); // start the reminder clock for existing users
 window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", ()=>{ if(theme()==="auto"){ applyTheme(); render(); } });
 ui.sIdx = dueSessionIdx();
-// Restore an interrupted set, if one was in progress
-if(data.draft && findEx(data.draft.openId)){
+// Restore an interrupted set, if one was in progress (not one left open from an earlier workout)
+if(data.draft && findEx(data.draft.openId) && Date.now() - (data.draft.ts ?? Date.now()) < DAY_MS/2){
   const si = sessionIdxOf(data.draft.openId);
   if(si >= 0){
     ui.sIdx = si;
-    ui.openId = data.draft.openId;
-    ui.form = data.draft.form;
-    ui.count = data.draft.count;
+    const dr = JSON.parse(JSON.stringify(data.draft));
+    ui.openId = dr.openId;
+    ui.form = dr.form;
+    ui.count = {...newCount(), ...dr.count};
     ui.inc = (findEx(data.draft.openId).inc) || WEIGHT_STEP;
   }
 }
