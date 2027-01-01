@@ -90,7 +90,9 @@
       replay their entrance animation on each re-render (paint adds .still)
   [x] Workout UI pass: done-today cards (green tick, "Again"), only the next exercise's Log is filled, opening a log
       scrolls it into view, session clock + rest timer live in a fixed bottom bar, 12px minimum text, 44px targets
-  [ ] Future: auto-deload, charts, per-exercise rest length setting; iCloud/CloudKit sync (native)
+  [x] Progress chart above each exercise's history: best weight per day (reps if bodyweight), slide/arrow-key readout,
+      3 months / 1 year / All when there is enough history
+  [ ] Future: auto-deload, per-exercise rest length setting; iCloud/CloudKit sync (native)
 -->
 <html lang="en">
 <head>
@@ -284,6 +286,15 @@ button:focus-visible{outline:2px solid var(--amber); outline-offset:2px;}
 .save{flex:2; background:var(--amber); color:var(--on-amber); border:none; border-radius:12px;
   padding:14px 0; font-size:16px; font-weight:700;}
 .save.done{background:var(--done-line); color:#fff;}
+.prog{margin-top:12px; padding-top:12px; border-top:1px solid var(--line);}
+.progtop{display:flex; align-items:baseline; justify-content:space-between; gap:10px; min-height:26px;}
+.progval{font-family:var(--font); font-weight:var(--numw); font-size:20px; white-space:nowrap;}
+.progsub{font-size:12px; color:var(--dim); text-align:right;}
+.prog svg{display:block; width:100%; height:auto; margin-top:8px; touch-action:pan-y; cursor:crosshair; border-radius:8px; user-select:none; -webkit-user-select:none;}
+.prog svg:focus-visible{outline:2px solid var(--amber); outline-offset:2px;}
+.prog svg text{font-size:12px; fill:var(--dim);}
+.prog .seg{margin:10px 0 0;}
+.prog .seg button{min-height:44px; padding:0; font-size:13px;}
 .histhead{margin-top:12px; padding-top:10px; border-top:1px solid var(--line);
   font-size:12px; letter-spacing:.1em; text-transform:uppercase; color:var(--dim);}
 .hist{max-height:242px; overflow-y:auto; -webkit-overflow-scrolling:touch; margin-top:2px;}
@@ -411,7 +422,7 @@ button:focus-visible{outline:2px solid var(--amber); outline-offset:2px;}
 <script>
 "use strict";
 // ---------- constants ----------
-const APP_VERSION = "v37"; // keep in sync with sw.js CACHE version on each deploy
+const APP_VERSION = "v38"; // keep in sync with sw.js CACHE version on each deploy
 const KEY = "gym-tracker-v1";
 const SNAP_KEY = "gym-tracker-snapshots-v1"; // rolling auto-backups, separate from main data
 const MAX_SNAPS = 10;
@@ -1012,6 +1023,81 @@ function saveLog(exId){
         false);
     }, 1000);
   }
+}
+
+// ---------- progress chart ----------
+const RANGES = [["3m","3 months",92],["1y","1 year",366],["all","All",Infinity]];
+const dayNum = iso => Math.round(Date.parse(iso+"T00:00:00Z")/DAY_MS);
+// One point per day (the best set level that day), oldest first
+function progPoints(log){
+  const byDay = {};
+  for(const e of log){ const b = byDay[e.date]; if(!b || e.weight > b.weight || (e.weight === b.weight && e.reps > b.reps)) byDay[e.date] = e; }
+  return Object.keys(byDay).sort().map(d => ({...byDay[d], x:dayNum(d)}));
+}
+function progView(log){
+  const all = progPoints(log), today = dayNum(todayISO());
+  const ranges = RANGES.filter(([,,n]) => n === Infinity || (all.length && today - all[0].x > n)); // only ranges that hide something
+  const range = ranges.find(x => x[0] === ui.range) || ranges[ranges.length-1];
+  const pts = all.filter(p => today - p.x <= range[2]);
+  const field = all.every(p => p.weight === 0) ? "reps" : "weight"; // bodyweight moves progress by reps
+  return {pts, ranges, range, field, unit: field === "reps" ? "reps" : unit()};
+}
+function niceTicks(lo, hi){
+  if(lo === hi){ lo = Math.max(0, lo-1); hi += 1; }
+  const raw = (hi-lo)/3, mag = 10**Math.floor(Math.log10(raw));
+  const step = [1,2,2.5,5,10].map(k=>k*mag).find(k=>k>=raw);
+  const out = []; for(let i = Math.floor(lo/step+1e-9); ; i++){ const v = Math.round(i*step*100)/100; out.push(v); if(v >= hi-1e-9) return out; }
+}
+function progHTML(log){
+  const v = progView(log), {pts, field} = v;
+  const seg = v.ranges.length > 1 ? `<div class="seg">${v.ranges.map(([k,n]) =>
+    `<button class="${v.range[0]===k?"on":""}" aria-pressed="${v.range[0]===k}" onclick="setRange('${k}')">${n}</button>`).join("")}</div>` : "";
+  if(pts.length < 2) return `<div class="prog"><div class="progsub" style="text-align:left">${v.ranges.length>1 ? "Not enough workouts in this period for a chart." : "Log this on another day to see your progress as a chart."}</div>${seg}</div>`;
+  const W = Math.min(window.innerWidth, 480) - 62, H = 150;
+  const ticks = niceTicks(Math.min(...pts.map(p=>p[field])), Math.max(...pts.map(p=>p[field])));
+  const L = Math.max(...ticks.map(t=>String(t).length))*7 + 10, R = 10, T = 10, B = 24;
+  const x0 = pts[0].x, x1 = pts[pts.length-1].x, lo = ticks[0], hi = ticks[ticks.length-1];
+  const X = p => round1(L + (p.x-x0)/(x1-x0)*(W-L-R)), Y = n => round1(T + (hi-n)/(hi-lo)*(H-T-B));
+  const line = pts.map((p,i) => (i?"L":"M")+X(p)+" "+Y(p[field])).join("");
+  const last = pts[pts.length-1], diff = round1(last[field]-pts[0][field]);
+  const rest = `${diff>0?"Up "+diff+" "+v.unit:diff<0?"Down "+(-diff)+" "+v.unit:"No change"} since ${absDate(pts[0].date)}`;
+  return `<div class="prog" id="prog" data-rest="${esc(rest)}">
+    <div class="progtop"><span class="progval" id="progval">${last[field]} ${v.unit}</span><span class="progsub" id="progsub">${rest}</span></div>
+    <svg viewBox="0 0 ${W} ${H}" tabindex="0" role="img" aria-label="${field==="reps"?"Reps":"Weight"} over time. ${rest}. Use the left and right arrow keys to step through workouts."
+      onpointerdown="progMove(event)" onpointermove="progMove(event)" onpointerleave="progPick(null)" onpointercancel="progPick(null)" onkeydown="progKey(event)" onblur="progPick(null)">
+      ${ticks.map(t => `<line x1="${L}" x2="${W-R}" y1="${Y(t)}" y2="${Y(t)}" stroke="var(--line)"/><text x="${L-8}" y="${Y(t)+4}" text-anchor="end">${t}</text>`).join("")}
+      <path d="${line}L${X(last)} ${H-B}L${X(pts[0])} ${H-B}Z" fill="var(--amber)" opacity=".1"/>
+      <path d="${line}" fill="none" stroke="var(--amber)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+      <line id="progx" y1="${T}" y2="${H-B}" stroke="var(--dim)" visibility="hidden"/>
+      ${pts.map((p,i) => `<circle class="pt" cx="${X(p)}" cy="${Y(p[field])}" r="${i===pts.length-1?4.5:0}" fill="var(--amber)" stroke="var(--card)" stroke-width="2"/>`).join("")}
+      <text x="${L}" y="${H-6}">${absDate(pts[0].date)}</text><text x="${W-R}" y="${H-6}" text-anchor="end">${absDate(last.date)}</text>
+    </svg>${seg}</div>`;
+}
+function setRange(k){ ui.range = k; render(); }
+// Show one workout in the line above the chart, where a finger can't cover it. null = back to the overview
+let progIdx = null;
+function progPick(i){
+  const box = document.getElementById("prog"); if(!box) return;
+  const v = progView(data.logs[ui.histId]||[]), n = v.pts.length-1, p = v.pts[i ?? n], dots = box.querySelectorAll(".pt");
+  progIdx = i;
+  dots.forEach((d,k) => d.setAttribute("r", k === (i ?? n) ? 4.5 : 0));
+  const x = document.getElementById("progx"), cx = dots[i ?? n].getAttribute("cx");
+  x.setAttribute("x1", cx); x.setAttribute("x2", cx); x.setAttribute("visibility", i === null ? "hidden" : "visible");
+  document.getElementById("progval").textContent = p[v.field]+" "+v.unit;
+  document.getElementById("progsub").textContent = i === null ? box.dataset.rest
+    : `${absDate(p.date)} \u00b7 ${v.field==="weight" ? p.reps+" reps \u00d7 " : ""}${p.sets} set${p.sets===1?"":"s"}`;
+}
+function progMove(ev){
+  const svg = ev.currentTarget, box = svg.getBoundingClientRect(), x = (ev.clientX-box.left)*svg.viewBox.baseVal.width/box.width;
+  let best = 0, gap = Infinity;
+  svg.querySelectorAll(".pt").forEach((d,i) => { const g = Math.abs(d.getAttribute("cx")-x); if(g < gap){ gap = g; best = i; } });
+  if(best !== progIdx) progPick(best);
+}
+function progKey(ev){
+  const n = ev.currentTarget.querySelectorAll(".pt").length-1, at = progIdx ?? n;
+  const to = {ArrowLeft:at-1, ArrowRight:at+1, Home:0, End:n}[ev.key];
+  if(to === undefined) return;
+  ev.preventDefault(); progPick(Math.max(0, Math.min(n, to)));
 }
 
 function toggleHist(exId){
@@ -1619,7 +1705,7 @@ function render(){
     }
 
     if(ui.histId===ex.id && !ui.editMode && log.length){
-      h += `<div class="histhead">History \u00b7 ${log.length} session${log.length===1?"":"s"}</div>
+      h += progHTML(log) + `<div class="histhead">History \u00b7 ${log.length} session${log.length===1?"":"s"}</div>
         <div class="hist">` + log.map((e,i)=>`
         <div class="hrow">
           <span class="date">${absDate(e.date)}</span>
@@ -1639,7 +1725,7 @@ function render(){
   }
 
   h += `<button class="addbtn" onclick="addEx()">+ Add exercise to ${esc(s.name)}</button>
-  <div class="foot">Tap an exercise name to see history · repeat your level until it feels solid, then step up: 8 → 10 → 12 reps, then more weight<br>
+  <div class="foot">Tap an exercise name to see your progress and history · repeat your level until it feels solid, then step up: 8 → 10 → 12 reps, then more weight<br>
   Tip: in Safari use Share → Add to Home Screen to use this like an app</div>`;
 
   if(!ui.editMode && (data.active || ui.rest)){
